@@ -1,0 +1,4 @@
+# Refinement-method comparison (quality vs wall-clock) on the full SOTS set.
+# Run with --workers 1 so runtimes are not affected by other processes.
+factors:
+  refine: [none, soft_matting, guided, fast_guided]

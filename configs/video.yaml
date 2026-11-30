@@ -1,0 +1,11 @@
+# Video experiments (PLAN.md Phase 3). Merged over configs/default.yaml.
+refine: fast_guided          # transmission refinement used by every temporal variant
+
+video:
+  split: Test                # REVIDE split to evaluate
+  max_width: 960             # frames are downscaled to this width (REVIDE is 2708 px); null = full size
+  flow: dis                  # optical flow: dis | farneback
+  occlusion_threshold: 1.0   # px; forward-backward flow error above this marks a pixel unreliable
+  smoothing: [0.5, 0.7, 0.9] # alpha = beta values swept for V1-V3
+  diagnosis_smoothing: 0.9   # beta used by the flicker diagnosis
+  roi_grid: 8                # ROI variance uses the most static cell of a roi_grid x roi_grid grid

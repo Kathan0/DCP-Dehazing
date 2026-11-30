@@ -1,0 +1,7 @@
+numpy
+torch            # GPU array backend (CUDA build recommended)
+opencv-contrib-python
+scikit-image
+matplotlib
+pyyaml
+pytest

@@ -1,0 +1,27 @@
+# Single-image DCP defaults (Proposal Sec. 3.1).
+device: auto          # auto (GPU if available) | cuda | cpu
+patch: 15             # dark-channel patch size, Omega(x)
+omega: 0.95           # haze retention factor in Eq. 3
+top_fraction: 0.001   # top 0.1% of dark-channel pixels used for A
+A_method: brightest   # brightest | mean_top
+t0: 0.1               # transmission lower bound in Eq. 4
+refine: guided        # none | soft_matting | guided | fast_guided
+
+sky_mitigation:       # raise t0 in bright, colourless regions (dcp/sky.py)
+  enabled: false
+  threshold: 0.8      # min_c I^c / A^c at or above this marks a pixel bright and colourless
+  t0: 0.4             # transmission lower bound inside those regions
+
+guided:
+  r: 60
+  eps: 1.0e-3
+fast_guided:
+  r: 60
+  eps: 1.0e-3
+  s: 4
+soft_matting:
+  lam: 1.0e-4         # lambda in (L + lambda U) t = lambda t~
+  eps: 1.0e-7         # regularizer in the matting Laplacian
+  tol: 1.0e-6
+  maxiter: 2000
+  scale: 1.0          # < 1 solves on a downscaled image to save memory

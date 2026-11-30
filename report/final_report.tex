@@ -1,0 +1,729 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\tran}{\tilde{t}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{\textbf{Single Image Haze Removal via Dark Channel Prior,\\
+with a Temporally Consistent Video Extension}\\[4pt]
+\large CS7.404 Digital Image Processing --- Final Project Report}
+\author{Sohail Memon (2025201075) \and Kathan Patel (2025201039) \and Md Taufique Hussain (2025202007)}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We implement the Dark Channel Prior (DCP) dehazing method of He, Sun and Tang from first principles, compare
+its two transmission-refinement strategies (soft matting and the guided filter, plus a subsampled fast
+guided filter), and extend it to video with four temporal-regularisation variants (V0--V3). Every stage
+runs on the GPU through PyTorch tensors used purely as an array library; no learned component is used.
+On RESIDE SOTS the default pipeline reaches 19.86\,dB / 0.859 SSIM (indoor) and 17.07\,dB / 0.859
+(outdoor). The guided filter matches soft matting in quality (within 0.2\,dB) while being about
+$100\times$ faster on the GPU and about $250\times$ faster on the CPU. On the REVIDE hazy-video dataset,
+a flicker diagnosis shows that atmospheric-light jitter accounts for 40\% of the flicker that DCP adds,
+and an exponential moving average on $A$ (V1) is the most effective variant, lowering the normalised
+flicker index from 2.30 to 1.72 for a 0.3\,dB loss in PSNR. Smoothing the transmission map, with or
+without optical-flow warping, does not reduce flicker. Finally, we quantify DCP's known failure on bright,
+colourless regions (PSNR falls from 18.6 to 14.9\,dB on SOTS outdoor as such regions grow) and evaluate one
+mitigation, a region-specific transmission floor, which raises PSNR inside the affected regions from
+15.8 to 20.4\,dB without changing the rest of the image.
+\end{abstract}
+
+%======================================================================
+\section{Introduction}
+
+Haze mixes the scene radiance with scattered ambient light (airlight) in proportion to scene depth. It is
+described by the atmospheric scattering model
+\begin{equation}
+  I(x) = J(x)\,t(x) + A\bigl(1 - t(x)\bigr),
+  \label{eq:model}
+\end{equation}
+where $I$ is the hazy image, $J$ the haze-free radiance, $A$ the global atmospheric light and
+$t(x)\in(0,1]$ the transmission. Recovering $J$ from one image is under-constrained: four unknowns per pixel
+(three for $J$ and one for $t$) must be recovered from three observations, and $A$ is unknown as well.
+The Dark Channel Prior~\cite{he2009dcp,he2011dcp} resolves this with a statistical observation about
+haze-free outdoor images: in most local patches at least one colour channel has a very dark pixel.
+
+Applied independently to every frame of a video, DCP flickers, because both $A$ and $t$ come from
+noise-sensitive extremal statistics. The original paper is single-image only. Our project therefore has
+three parts, following the proposal:
+\begin{enumerate}
+  \item a from-scratch single-image DCP pipeline, with a quality-versus-runtime comparison of the
+        transmission-refinement methods, benchmarked on RESIDE SOTS~\cite{li2019reside};
+  \item a video extension: a diagnosis of where the flicker comes from, and an ablation of four temporal
+        variants (V0--V3) on the paired REVIDE dataset~\cite{zhang2021revide};
+  \item a quantitative study of DCP's known failure on sky and other bright, colourless regions, and one
+        evaluated mitigation.
+\end{enumerate}
+
+%======================================================================
+\section{Method}
+
+\subsection{Single-image pipeline}
+
+\paragraph{Dark channel.} For a patch $\Omega(x)$ (default $15\times15$),
+\begin{equation}
+  I^{\mathrm{dark}}(x) = \min_{y\in\Omega(x)}\Bigl(\min_{c\in\{r,g,b\}} I^c(y)\Bigr).
+  \label{eq:dark}
+\end{equation}
+The inner minimum is a per-pixel reduction over channels. The outer minimum is a grey-scale erosion with a
+square structuring element, which is separable into a row pass and a column pass. Each pass uses the
+van~Herk / Gil--Werman algorithm~\cite{vanherk1992,gil1993}: the signal is padded with $+\infty$ to a
+multiple of the window length $k$ and split into blocks of length $k$. A forward running minimum $g$ and a
+backward running minimum $h$ are taken inside each block, and the window minimum is
+$\min\bigl(h[x],\, g[x+k-1]\bigr)$. The cost is three comparisons per pixel, independent of $k$, and both
+running minima are vectorised (\code{cummin}) on the GPU.
+
+\paragraph{Atmospheric light.} The top 0.1\% of pixels by dark-channel value are selected (\code{topk}).
+Among them, $A$ is the RGB value of the pixel with the largest $R+G+B$ (``brightest''). As an ablation,
+$A$ is the mean RGB of all selected pixels (``mean\_top'').
+
+\paragraph{Raw transmission.} Dividing~\eqref{eq:model} by $A^c$ channel-wise, taking the dark channel of
+both sides, and using the prior that the dark channel of $J$ is close to zero gives
+\begin{equation}
+  \tran(x) = 1 - \omega \min_{y\in\Omega(x)}\min_c \frac{I^c(y)}{A^c}, \qquad \omega = 0.95,
+  \label{eq:traw}
+\end{equation}
+where $\omega<1$ keeps a little haze for depth perception.
+
+\paragraph{Scene radiance recovery.} Inverting~\eqref{eq:model}, with a lower bound $t_0$ on the
+transmission so that noise is not amplified where $t$ is close to zero,
+\begin{equation}
+  J(x) = \frac{I(x) - A}{\max\bigl(t(x),\, t_0\bigr)} + A, \qquad t_0 = 0.1.
+  \label{eq:recover}
+\end{equation}
+The result is clipped to $[0,1]$. The pipeline also returns $-\ln t$ as a relative depth map, and every
+intermediate (dark channel, $A$, $\tran$, refined $t$, $J$, depth) is exposed for figures and debugging.
+
+\subsection{Transmission refinement}
+
+$\tran$ is constant within patches and therefore blocky (Fig.~\ref{fig:maps}). We implement three refiners.
+
+\paragraph{Soft matting.} Following the closed-form matting formulation of Levin
+\emph{et~al.}~\cite{levin2008matting} as used in~\cite{he2009dcp}, $t$ is treated as an alpha matte and found
+by solving the sparse linear system
+\begin{equation}
+  (L + \lambda U)\, t = \lambda\, \tran, \qquad \lambda = 10^{-4},
+  \label{eq:softmatting}
+\end{equation}
+where $U$ is the identity and $L$ is the matting Laplacian over all $3\times3$ windows $w_k$:
+\begin{equation}
+  L_{ij} = \sum_{k\,:\,(i,j)\in w_k}\Bigl(\delta_{ij} - \frac{1}{|w_k|}\Bigl(1 + (I_i-\mu_k)^{\!\top}
+  \bigl(\Sigma_k + \tfrac{\varepsilon}{|w_k|}U_3\bigr)^{-1}(I_j-\mu_k)\Bigr)\Bigr),
+  \qquad \varepsilon = 10^{-7}.
+\end{equation}
+Here $\mu_k$ and $\Sigma_k$ are the colour mean and $3\times3$ covariance of window $w_k$. The assembly is
+fully vectorised: batched means, covariances and $3\times3$ inverses produce $81$ entries per window, which
+are collected as a COO matrix (duplicates summed) and converted to CSR. The symmetric positive-definite
+system is solved by our own Jacobi-preconditioned conjugate-gradient solver, started from $\tran$
+(tolerance $10^{-6}$, at most 2000 iterations), with sparse matrix--vector products on the GPU.
+
+\paragraph{Guided filter.} The guided filter~\cite{he2010guided} assumes $t \approx a_k G + b_k$ inside every
+window $\omega_k$ of radius $r$ of a guide $G$ (the grey-scale hazy image). The least-squares solution with
+a regulariser $\epsilon a_k^2$ is
+\begin{equation}
+  a_k = \frac{\overline{(G\,\tran)}_k - \mu_k\, \bar{t}_k}{\sigma_k^2 + \epsilon}, \qquad
+  b_k = \bar{t}_k - a_k \mu_k, \qquad
+  t(x) = \bar{a}(x)\, G(x) + \bar{b}(x),
+\end{equation}
+where bars denote box means. Box means come from integral images (cumulative sums in float64), divided by
+the number of valid pixels so that borders are handled correctly. Every operation is $O(N)$ regardless of
+$r$. We use $r = 60$ (four patch widths) and $\epsilon = 10^{-3}$.
+
+\paragraph{Fast guided filter.} Following~\cite{he2015fast}, $a$ and $b$ are computed on $G$ and $\tran$
+downsampled by $s=4$ (area averaging, radius $r/s$). Their box means are then upsampled bilinearly and
+applied to the full-resolution guide, $t = \bar{a}^{\uparrow} G + \bar{b}^{\uparrow}$.
+
+\subsection{Video extension}
+
+\paragraph{Sources of flicker.} When DCP runs frame by frame, three mechanisms can make the output change
+even where the scene does not:
+\begin{enumerate}
+  \item \emph{atmospheric-light jitter}: $\hat{A}_k$ is taken from a few extreme pixels;
+  \item \emph{transmission jitter}: $\tran$ comes from a local minimum filter;
+  \item \emph{clipping jitter}: pixels switch between clipped and unclipped states, either through $t<t_0$
+        in~\eqref{eq:recover} or through $J$ leaving $[0,1]$.
+\end{enumerate}
+
+\paragraph{Temporal variants.} For frame $k$ with per-frame estimates $\hat{A}_k$ and $\hat{T}_k$,
+optical-flow warp $\mathcal{W}$ and occlusion mask $M_k$:
+\begin{align}
+  A_k &= \alpha A_{k-1} + (1-\alpha)\hat{A}_k, \label{eq:emaA}\\
+  T_k &= M_k \odot \bigl(\beta\, \mathcal{W}(T_{k-1}) + (1-\beta)\hat{T}_k\bigr) + (1-M_k)\odot\hat{T}_k.
+  \label{eq:emaT}
+\end{align}
+\begin{itemize}
+  \item \textbf{V0}: per-frame DCP, no temporal handling (baseline).
+  \item \textbf{V1}: Eq.~\eqref{eq:emaA} only, an EMA on the atmospheric light.
+  \item \textbf{V2}: V1, plus Eq.~\eqref{eq:emaT} without warping or masking ($\mathcal{W}=\mathrm{id}$,
+        $M\equiv1$).
+  \item \textbf{V3}: V1, plus the full Eq.~\eqref{eq:emaT}.
+\end{itemize}
+$\hat{T}_k$ is the refined transmission (fast guided filter), computed with the smoothed $A_k$. The
+smoothing coefficient is swept over $\alpha=\beta\in\{0.5, 0.7, 0.9\}$.
+
+For V3, dense optical flow is computed with OpenCV's DIS method~\cite{kroeger2016dis} in both directions,
+and $\mathcal{W}(T_{k-1})(x) = T_{k-1}\bigl(x + F_{k\to k-1}(x)\bigr)$ is evaluated with bilinear
+\code{cv2.remap}. The mask is a forward--backward consistency check,
+\begin{equation}
+  M_k(x) = \Bigl[\,\bigl\lVert F_{k\to k-1}(x) + F_{k-1\to k}\bigl(x + F_{k\to k-1}(x)\bigr)\bigr\rVert < \tau\,\Bigr],
+  \qquad \tau = 1\ \text{px},
+\end{equation}
+so occluded or unreliably tracked pixels fall back to the per-frame estimate, which avoids ghosting.
+
+\subsection{Failure mode and mitigation}
+\label{sec:sky-method}
+
+DCP assumes that every haze-free patch contains a dark pixel. Sky, white walls and other bright, colourless
+surfaces violate this: all three channels are bright, so DCP reads them as dense haze and sets $t$ close to
+$1-\omega$. Eq.~\eqref{eq:recover} then amplifies their deviation from $A$ by up to $1/t_0 = 10$, which
+darkens, discolours or adds noise to them.
+
+\paragraph{Detection.} A pixel is \emph{bright and colourless} when even its darkest channel, relative to
+the airlight, is high:
+\begin{equation}
+  \min_c \frac{I^c(x)}{A^c} \ge 0.8 .
+\end{equation}
+High in every channel implies both bright and unsaturated. The \emph{bright-colourless fraction} of an image
+is the share of pixels that pass this test.
+
+\paragraph{Mitigation.} We apply the proposal's own rationale for $t_0$ locally: the transmission floor
+in~\eqref{eq:recover} becomes a per-pixel map that is raised to $t_0^{\mathrm{sky}}$ inside the detected
+regions,
+\begin{equation}
+  t_0(x) = t_0 + \bigl(t_0^{\mathrm{sky}} - t_0\bigr)\, \tilde{m}(x),
+\end{equation}
+where $\tilde{m}$ is the binary mask smoothed by a guided filter ($r=15$, $\epsilon=10^{-3}$, guided by the
+grey-scale image) so that the floor has no hard seams. As a \emph{control}, we also raise the floor to the
+same value over the whole image. Comparing the two separates ``fixing the failure regions'' from ``dehazing
+less everywhere''.
+
+\subsection{Implementation}
+
+The code base is organised as proposed: \code{dcp/} for the single-image pipeline, \code{dcpvid/} for the
+temporal extension and \code{eval/} for metrics and benchmarks. All parameters live in YAML configs.
+Table~\ref{tab:scratch} lists which components we wrote and which come from libraries.
+
+\paragraph{GPU backend (deviation from the proposal).} Every pipeline stage operates on PyTorch tensors,
+with \code{device: auto|cuda|cpu} in the config. PyTorch is used only as a GPU array library (tensor
+arithmetic, cumulative minima and sums, sparse matrix--vector products); no learned component or autograd is
+involved. This replaced the planned NumPy/SciPy implementation at the team's request, so the conjugate-gradient
+solver, planned to come from SciPy, is now our own. A test checks that GPU and CPU outputs agree for every
+refinement method.
+
+\begin{table}[t]
+\centering\small
+\caption{Origin of each component. Library components are infrastructure; every stage of the method is ours.}
+\label{tab:scratch}
+\begin{tabular}{lll}
+\toprule
+Component & Source & Notes \\
+\midrule
+Min filter / dark channel & scratch & van Herk / Gil--Werman, separable; tested against OpenCV erosion \\
+Atmospheric light, $\tran$, recovery & scratch & Eqs.~\eqref{eq:dark}--\eqref{eq:recover} \\
+Matting Laplacian & scratch & vectorised sparse assembly \\
+Sparse CG solver & scratch & Jacobi preconditioner (replaces SciPy) \\
+Box / guided / fast guided filter & scratch & integral images; tested against OpenCV \\
+Temporal variants V0--V3, diagnosis & scratch & Eqs.~\eqref{eq:emaA}--\eqref{eq:emaT}, occlusion mask \\
+Flicker index, ROI variance & scratch & Section~\ref{sec:metrics} \\
+Sky detector and mitigation & scratch & Section~\ref{sec:sky-method} \\
+Array backend & PyTorch & GPU tensors only \\
+Optical flow, warping, I/O & OpenCV & DIS flow, \code{cv2.remap} \\
+PSNR, SSIM, CIEDE2000 & scikit-image & for comparability \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Tests.} The test suite has 83 tests, run on both CPU and GPU, and all pass. It includes:
+\begin{itemize}
+  \item the min filter against OpenCV erosion;
+  \item exact inversion of~\eqref{eq:recover} wherever $t>t_0$;
+  \item a synthetic round trip (Deliverable~2): a scene that satisfies the prior by construction is hazed
+        with a known $A$ and $t$, and the estimated $A$ matches to $10^{-6}$, the estimated $\tran$
+        (with $\omega=1$) matches $t$ to within 0.05 away from the sky boundary, and the $\omega=0.95$
+        estimate equals $1-0.95(1-\tran)$;
+  \item the box filter against a naive loop, and the guided filter against OpenCV's \code{ximgproc};
+  \item the fast guided filter with $s=1$ equals the guided filter;
+  \item $L$ is symmetric, has zero row sums and has the constant vector in its null space;
+  \item CG on a random SPD system;
+  \item flow warping by an integer shift is exact, and V3 on a static video equals V2;
+  \item V1 reduces jitter in $A$, and the sky floor is raised only inside the mask.
+\end{itemize}
+
+%======================================================================
+\section{Experimental setup}
+
+\paragraph{Datasets.}
+\begin{itemize}
+  \item \emph{RESIDE SOTS}~\cite{li2019reside}: 500 indoor and 500 outdoor synthetic hazy images with
+        ground truth. Outdoor ground truths are slightly larger than their hazy images and are centre-cropped.
+  \item \emph{REVIDE}~\cite{zhang2021revide}: real hazy/clear video pairs. We use the Test split
+        (6 sequences, 284 frames), with frames downscaled from 2708 to 960\,px width.
+\end{itemize}
+
+\paragraph{Metrics.}
+\label{sec:metrics}
+Fidelity is PSNR, SSIM and CIEDE2000 (scikit-image). Temporal consistency uses three measures:
+\begin{itemize}
+  \item \emph{Normalised flicker index.} For a video $V$,
+        $\mathrm{flicker}(V) = \mathrm{mean}_k\, \mathrm{mean}_{x: M_k(x)=1}
+        \lvert V_k(x) - \mathcal{W}(V_{k-1})(x)\rvert$, i.e.\ the frame-to-frame change after motion
+        compensation. Motion and the reliability mask are estimated on the \emph{ground-truth} frames, so
+        every method is judged against the same alignment. The value is divided by the flicker of the
+        clean video: 1.0 means as stable as the ground truth.
+  \item \emph{ROI variance}, reported as a standard deviation in 8-bit grey levels: the temporal standard
+        deviation of the mean intensity inside the most static cell of an $8\times8$ grid (the cell whose
+        ground-truth mean varies least).
+  \item \emph{Throughput} in frames per second.
+\end{itemize}
+
+\paragraph{Hardware and timing.} All runs use an Intel Core i7-13700HX CPU and an NVIDIA GeForce RTX 4060
+Laptop GPU, with Python 3.11, PyTorch 2.6 (CUDA 12.4), OpenCV 4.10 and scikit-image 0.26. Single-image
+runtime is the median over 20 images per subset, with images pre-loaded, one warm-up run and the GPU
+synchronised before the clock stops. FPS is measured on pre-loaded frames of sequence E006
+($960\times638$) after three warm-up frames. All timings were taken on AC power. Absolute CPU times varied by
+up to $4\times$ between sessions with the laptop's power and thermal state, so we rely on ratios measured
+within one session.
+
+%======================================================================
+\section{Results}
+
+\subsection{Single-image benchmark on SOTS}
+
+\begin{table}[t]
+\centering\small
+\caption{Default DCP ($15\times15$ patch, $\omega=0.95$, brightest-pixel $A$, guided filter, $t_0=0.1$) on the
+full SOTS test set. The published indoor DCP figure is from the RESIDE benchmark~\cite{li2019reside}.}
+\label{tab:sots}
+\begin{tabular}{llccc}
+\toprule
+Subset & Method & PSNR $\uparrow$ & SSIM $\uparrow$ & CIEDE2000 $\downarrow$ \\
+\midrule
+Indoor  & ours & 19.86 & 0.859 & 7.39 \\
+Indoor  & DCP as reported in~\cite{li2019reside} & 16.62 & 0.818 & -- \\
+Outdoor & ours & 17.07 & 0.859 & 10.72 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:sots} gives the default pipeline's scores. Our indoor result is about 3\,dB above the DCP
+figure reported in the RESIDE benchmark. The two are not strictly comparable, because the benchmark does not
+fix the refinement method, the $A$ estimator, the parameters or the treatment of image borders. They are,
+however, in the same range, and the ablation below shows that these choices move PSNR by several decibels.
+
+\subsection{Transmission refinement: quality versus runtime}
+
+\begin{table}[t]
+\centering\small
+\caption{Refinement methods on full SOTS: mean quality and median runtime per image. Quality is the same on
+both devices.}
+\label{tab:refine}
+\begin{tabular}{lcccccccc}
+\toprule
+ & \multicolumn{3}{c}{Indoor} & \multicolumn{3}{c}{Outdoor} & \multicolumn{2}{c}{ms / image (in / out)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-9}
+Refinement & PSNR & SSIM & $\Delta E_{00}$ & PSNR & SSIM & $\Delta E_{00}$ & GPU & CPU \\
+\midrule
+None (raw $\tran$)  & 17.95 & 0.777 & 8.50 & 15.70 & 0.793 & 11.66 & 9.8 / 8.3 & 59 / 89 \\
+Soft matting        & 19.71 & 0.858 & 7.47 & 16.88 & 0.855 & 10.86 & 3031 / 2214 & 59\,701 / 49\,301 \\
+Guided filter       & \textbf{19.86} & \textbf{0.859} & \textbf{7.39} & \textbf{17.07} & \textbf{0.859} & \textbf{10.72} & 28.4 / 20.7 & 241 / 203 \\
+Fast guided ($s=4$) & 19.80 & 0.854 & 7.47 & 17.00 & 0.853 & 10.78 & 30.2 / 21.9 & 133 / 116 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{refinement_tradeoff.png}
+\caption{Quality against runtime for each refinement method, on GPU and CPU (log time axis). Soft matting
+costs two orders of magnitude more time than the guided filter for no gain in PSNR.}
+\label{fig:tradeoff}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{refinement_maps.png}
+\caption{Transmission maps for SOTS outdoor image \code{0002\_0.8\_0.08}. The raw $\tran$ is blocky at the
+patch scale. All three refiners restore the building edges, and the guided and fast guided results are
+visually indistinguishable from soft matting.}
+\label{fig:maps}
+\end{figure}
+
+Table~\ref{tab:refine} and Figs.~\ref{fig:tradeoff}--\ref{fig:maps} give the headline refinement result.
+\begin{itemize}
+  \item \textbf{Refinement matters.} Every refiner adds 1.2--1.9\,dB and 0.06--0.08 SSIM over the raw
+        transmission.
+  \item \textbf{The guided filter is the best choice.} It is marginally better than soft matting in every
+        metric (by 0.15--0.19\,dB) and $107\times$ faster on the GPU (28\,ms against 3.0\,s indoors). On the
+        CPU the gap widens to about $250\times$ (0.24\,s against 60\,s), because soft matting's
+        sparse solve benefits more from the GPU ($20\times$) than the guided filter does ($9\times$).
+  \item \textbf{The fast guided filter} loses only 0.06--0.07\,dB. On the CPU it is $1.8\times$ faster than
+        the full guided filter. On the GPU, at SOTS resolutions ($\approx 620\times460$), both are already
+        bound by kernel-launch overhead and run in the same time. Its advantage appears on larger
+        frames, so it is the refiner used for video.
+\end{itemize}
+
+\subsection{One-factor-at-a-time ablation}
+
+\begin{table}[t]
+\centering\small
+\caption{Ablation on full SOTS: each factor varied around the default (bold), the others fixed.}
+\label{tab:ablation}
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{Indoor} & \multicolumn{2}{c}{Outdoor} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Factor & Value & PSNR & SSIM & PSNR & SSIM \\
+\midrule
+\multirow{4}{*}{Patch size} & 3 & 15.36 & 0.720 & 13.20 & 0.703 \\
+ & 7 & 17.56 & 0.806 & 15.01 & 0.799 \\
+ & \textbf{15} & 19.86 & 0.859 & 17.07 & 0.859 \\
+ & 31 & \textbf{21.42} & \textbf{0.880} & 19.25 & 0.899 \\
+\midrule
+\multirow{5}{*}{$\omega$} & 0.80 & 20.50 & 0.847 & \textbf{21.29} & \textbf{0.918} \\
+ & 0.85 & 20.88 & 0.856 & 20.23 & 0.911 \\
+ & 0.90 & 20.77 & 0.861 & 18.82 & 0.894 \\
+ & \textbf{0.95} & 19.86 & 0.859 & 17.07 & 0.859 \\
+ & 1.00 & 18.12 & 0.832 & 15.18 & 0.797 \\
+\midrule
+\multirow{2}{*}{$A$ estimator} & \textbf{brightest} & 19.86 & 0.859 & 17.07 & 0.859 \\
+ & mean\_top & 19.97 & 0.859 & 17.42 & 0.860 \\
+\midrule
+\multirow{4}{*}{$t_0$} & 0.05 & 19.86 & 0.859 & 17.06 & 0.859 \\
+ & \textbf{0.10} & 19.86 & 0.859 & 17.07 & 0.859 \\
+ & 0.20 & 19.91 & 0.860 & 17.48 & 0.868 \\
+ & 0.30 & 20.31 & 0.864 & 18.36 & 0.882 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ablation_psnr.png}
+\caption{Mean PSNR for each ablation factor (default values in bold on the axis).}
+\label{fig:ablation}
+\end{figure}
+
+The ablation results are in Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation}.
+\begin{itemize}
+  \item \textbf{Patch size has the largest effect}, 6\,dB from $3\times3$ to $31\times31$. Small patches
+        often contain no truly dark pixel, so the prior fails and $\tran$ is underestimated. Larger patches
+        make the prior more reliable, and the guided filter restores the edges that the coarser minimum
+        filter blurs.
+  \item \textbf{A smaller $\omega$ helps}, most strongly outdoors (21.3\,dB at $\omega=0.8$). Indoors the
+        optimum is at 0.85.
+  \item \textbf{A higher $t_0$ helps}, again mainly outdoors.
+  \item \textbf{The mean\_top $A$ estimator} is slightly better than the brightest pixel (+0.1\,dB indoor,
+        +0.35\,dB outdoor), since averaging is less sensitive to a single outlier.
+\end{itemize}
+The $\omega$ and $t_0$ results point the same way: on SOTS, especially outdoors, DCP removes more haze than
+the ground truth implies, so any change that dehazes less raises PSNR. Section~\ref{sec:sky} returns to this.
+
+\subsection{Diagnosing temporal flicker}
+
+\begin{table}[t]
+\centering\small
+\caption{Flicker diagnosis on REVIDE Test. The normalised flicker index minus 1 is the excess flicker that
+dehazing adds. Shares are fractions of V0's excess removed by freezing $A$ at the sequence median
+(``share $A$'') and then by additionally stabilising $T$ (V3, $\beta=0.9$; ``share $T$''). The last two
+columns are for the final run: the fraction of pixels whose clip state flips between frames, and the
+fraction of the remaining flicker located on those pixels.}
+\label{tab:diagnosis}
+\begin{tabular}{lcccccccc}
+\toprule
+ & \multicolumn{3}{c}{Normalised flicker} & \multicolumn{3}{c}{Share of excess} & \multicolumn{2}{c}{Clipping} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-9}
+Sequence & V0 & fixed $A$ & + stable $T$ & $A$ & $T$ & residual & flip px & flicker on flips \\
+\midrule
+C005 & 2.554 & 2.291 & 2.738 & 0.17 & $-0.29$ & 1.12 & 0.034 & 0.04 \\
+E005 & 1.330 & 1.318 & 1.665 & 0.04 & $-1.05$ & 2.02 & 0.011 & 0.02 \\
+E006 & 3.049 & 1.981 & 2.661 & 0.52 & $-0.33$ & 0.81 & 0.019 & 0.03 \\
+J004 & 2.174 & 1.559 & 2.237 & 0.52 & $-0.58$ & 1.05 & 0.022 & 0.04 \\
+L006 & 2.388 & 1.759 & 2.165 & 0.45 & $-0.29$ & 0.84 & 0.018 & 0.03 \\
+W002 & 2.331 & 1.433 & 1.930 & 0.67 & $-0.37$ & 0.70 & 0.029 & 0.06 \\
+\midrule
+Mean & 2.304 & 1.723 & 2.233 & \textbf{0.40} & $-0.49$ & 1.09 & 0.022 & 0.04 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Per-frame DCP more than doubles the frame-to-frame change of the clean video (normalised flicker 2.30,
+against 0.85 for the hazy input). Table~\ref{tab:diagnosis} attributes this excess to the three sources.
+\begin{itemize}
+  \item \textbf{Atmospheric-light jitter is the dominant identified source.} Freezing $A$ removes 40\% of
+        the excess on average, and 45--67\% on four of the six sequences.
+  \item \textbf{Transmission jitter cannot be removed by temporal smoothing.} Adding the flow-warped EMA on
+        $T$ \emph{increases} flicker on every sequence (share $-0.49$). Warping errors, bilinear resampling and
+        the switching between smoothed and raw estimates at mask boundaries add more frame-to-frame change
+        than the min-filter jitter they remove.
+  \item \textbf{Clipping jitter is minor.} Only 2.2\% of reliable pixels change clip state between frames,
+        and they carry 4\% of the remaining flicker.
+\end{itemize}
+Even with $A$ frozen, the flicker index stays at 1.72. A plausible explanation, which we did not measure
+separately, is that~\eqref{eq:recover} amplifies any frame-to-frame change in $I$ by $1/t$. A perfectly
+stable $A$ and $T$ would therefore still turn the input's small changes (0.85) into larger output changes.
+
+\subsection{Temporal variants on REVIDE}
+
+\begin{table}[t]
+\centering\small
+\caption{Temporal variants on REVIDE Test (mean over the 6 sequences). The ROI standard deviation of the clean
+video is 6.93 grey levels.}
+\label{tab:video}
+\begin{tabular}{lccccc}
+\toprule
+Variant & $\alpha=\beta$ & PSNR $\uparrow$ & SSIM $\uparrow$ & Flicker index $\downarrow$ & ROI std (grey levels) \\
+\midrule
+Hazy input & -- & 15.43 & 0.757 & 0.848 & 6.33 \\
+\midrule
+V0 & -- & \textbf{12.08} & \textbf{0.663} & 2.304 & 16.62 \\
+V1 & 0.5 & 12.04 & 0.663 & 1.978 & 15.50 \\
+V1 & 0.7 & 11.99 & 0.662 & 1.867 & 14.65 \\
+V1 & 0.9 & 11.80 & 0.657 & \textbf{1.723} & \textbf{12.81} \\
+V2 & 0.5 & 12.02 & 0.651 & 2.547 & 17.52 \\
+V2 & 0.7 & 11.93 & 0.634 & 2.572 & 19.34 \\
+V2 & 0.9 & 11.56 & 0.585 & 2.450 & 23.02 \\
+V3 & 0.5 & 12.00 & 0.657 & 2.292 & 16.26 \\
+V3 & 0.7 & 11.92 & 0.651 & 2.303 & 15.92 \\
+V3 & 0.9 & 11.67 & 0.635 & 2.272 & 14.53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{fidelity_vs_stability.png}
+\caption{Fidelity against temporal stability on REVIDE. Down and to the left of V0 is better stability at a
+fidelity cost. Only V1 moves clearly to the left; V2 moves right (more flicker).}
+\label{fig:video}
+\end{figure}
+
+Table~\ref{tab:video} and Fig.~\ref{fig:video} confirm the diagnosis.
+\begin{itemize}
+  \item \textbf{V1} reduces flicker monotonically with $\alpha$. At $\alpha=0.9$ the flicker index falls by
+        25\% (2.30 to 1.72) and the ROI standard deviation by 23\% (16.6 to 12.8 grey levels), for a
+        0.28\,dB loss in PSNR, because a slowly adapting $A$ lags behind real illumination changes.
+  \item \textbf{V2} is worse than V0 at every $\beta$. Without motion compensation, the previous frame's
+        transmission is blended into the wrong pixels as the camera moves, so ghosted edges travel with the
+        stale $T$ instead of with the scene. This raises the flicker index, the ROI deviation (23.0 at
+        $\beta=0.9$) and the SSIM loss (0.585).
+  \item \textbf{V3} removes V2's ghosting and keeps SSIM close to V0's (0.657 at $\beta=0.5$), but its flicker
+        (2.27--2.30) is no better than V0's. It has V1's EMA on $A$, so warped $T$ smoothing gives back the
+        gain that V1 makes on its own, as Table~\ref{tab:diagnosis} predicts.
+\end{itemize}
+All dehazed variants score below the hazy input in PSNR. REVIDE consists of dense indoor fog in rooms with
+white walls and ceilings, where DCP over-dehazes; Section~\ref{sec:sky} shows this directly.
+
+\paragraph{Throughput.} Table~\ref{tab:fps} lists frames per second. V0--V2 run in real time on the GPU
+(26--29\,FPS at $960\times638$), about $6\times$ faster than on the CPU. V3 drops to 4.6\,FPS because its two
+DIS flow computations and remap run on the CPU through OpenCV and dominate the frame time. A GPU flow
+implementation would be needed for real-time V3.
+
+\begin{table}[t]
+\centering\small
+\caption{Throughput on REVIDE sequence E006 ($960\times638$, fast guided filter), frames per second.}
+\label{tab:fps}
+\begin{tabular}{lcccc}
+\toprule
+Device & V0 & V1 & V2 & V3 \\
+\midrule
+GPU (RTX 4060 Laptop) & 26.2 & 28.5 & 26.6 & 4.6 \\
+CPU (i7-13700HX)      & 4.5 & 4.6 & 4.4 & 3.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Failure mode: bright, colourless regions}
+\label{sec:sky}
+
+\begin{table}[t]
+\centering\small
+\caption{Default DCP PSNR against the bright-colourless fraction.}
+\label{tab:skycorr}
+\begin{tabular}{lccccc}
+\toprule
+Dataset & Images & Mean fraction & Pearson $r$ & PSNR, fraction $<0.1$ & PSNR, fraction $\ge 0.3$ \\
+\midrule
+SOTS outdoor & 500 & 0.23 & $-0.43$ & 18.59 & 14.87 \\
+SOTS indoor  & 500 & 0.19 & $-0.17$ & 20.73 & 19.23 \\
+REVIDE       & 284 & 0.35 & $-0.01$ & 11.72 & 12.09 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{psnr_vs_sky_fraction.png}
+\caption{Top: DCP PSNR against the bright-colourless fraction, with bin means. Bottom: PSNR change at a
+floor of $0.4$ when the floor is raised only in the detected regions (orange) or everywhere (blue, control).}
+\label{fig:skyscatter}
+\end{figure}
+
+Table~\ref{tab:skycorr} and the top row of Fig.~\ref{fig:skyscatter} quantify the failure. On SOTS outdoor,
+where these regions are mostly sky, PSNR falls steadily as they grow ($r=-0.43$). Images that are at least
+30\% bright and colourless score 3.7\,dB lower than those under 10\%. Indoors the effect is weaker
+($r=-0.17$, 1.5\,dB). On REVIDE there is no correlation, because DCP performs poorly on whole frames there,
+not only on the bright regions.
+
+\begin{table}[t]
+\centering\small
+\caption{Mitigation: mean PSNR over the whole image, inside the detected regions and elsewhere. ``Targeted''
+raises the floor only inside the detected regions; ``global'' (control) raises it everywhere.}
+\label{tab:mitigation}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llccccccccc}
+\toprule
+ & & \multicolumn{3}{c}{SOTS outdoor} & \multicolumn{3}{c}{SOTS indoor} & \multicolumn{3}{c}{REVIDE} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(lr){9-11}
+Setting & $t_0$ & all & in & out & all & in & out & all & in & out \\
+\midrule
+Baseline & 0.10 & 17.07 & 15.82 & 18.69 & 19.86 & 20.30 & 20.16 & 12.29 & 11.88 & 12.81 \\
+\midrule
+Targeted & 0.25 & 17.86 & 17.35 & 18.69 & 20.04 & 20.79 & 20.16 & 12.94 & 13.33 & 12.81 \\
+Targeted & 0.40 & 18.87 & 20.40 & 18.70 & 20.34 & 22.54 & 20.17 & 13.90 & 16.57 & 12.84 \\
+Targeted & 0.55 & 19.39 & 23.39 & 18.75 & 20.20 & 23.26 & 20.17 & 14.23 & 18.35 & 12.90 \\
+Targeted & 0.70 & 19.63 & 25.80 & 18.81 & 19.95 & 23.31 & 20.15 & 14.32 & 19.42 & 12.97 \\
+\midrule
+Global & 0.25 & 17.88 & 17.39 & 18.69 & 20.05 & 20.86 & 20.16 & 12.97 & 13.42 & 12.82 \\
+Global & 0.40 & 19.62 & 21.50 & 19.43 & 20.73 & 23.78 & 20.42 & 15.37 & 18.00 & 14.49 \\
+Global & 0.55 & 22.37 & 26.15 & 21.91 & 20.33 & 25.30 & 19.91 & 17.63 & 20.28 & 16.81 \\
+Global & 0.70 & 24.42 & 29.21 & 23.80 & 17.96 & 24.22 & 17.40 & 18.20 & 21.70 & 17.06 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{floor_sweep.png}
+\caption{Mean PSNR as the floor is raised inside the detected regions (targeted) or everywhere (global).}
+\label{fig:floorsweep}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.97\textwidth]{failure_examples.png}
+\caption{The worst default-DCP results among images that are at least 30\% bright and colourless, two scenes
+per dataset. Columns: hazy input, detected region, default DCP, DCP with the targeted floor ($t_0=0.4$),
+ground truth. DCP turns sky and white walls blue or grey. The mitigation restores them, but leaves visible
+transitions at region boundaries (rows 1, 5, 6) and makes row 4 worse, where the detector marks hazy walls
+that are not white in the ground truth.}
+\label{fig:failures}
+\end{figure}
+
+Table~\ref{tab:mitigation} and Figs.~\ref{fig:floorsweep}--\ref{fig:failures} evaluate the mitigation.
+\begin{itemize}
+  \item \textbf{It fixes the regions it targets.} At $t_0^{\mathrm{sky}}=0.4$, PSNR inside the detected
+        regions rises from 15.8 to 20.4\,dB on SOTS outdoor, from 20.3 to 22.5\,dB on SOTS indoor and from
+        11.9 to 16.6\,dB on REVIDE. PSNR elsewhere changes by at most 0.03\,dB, and the whole image
+        improves by 1.8, 0.5 and 1.6\,dB respectively. The gain grows with the bright-colourless fraction
+        (Fig.~\ref{fig:skyscatter}, bottom).
+  \item \textbf{The control changes the interpretation.} Raising the floor everywhere gains even more on
+        SOTS outdoor and REVIDE (up to 24.4 and 18.2\,dB), and it also raises PSNR \emph{outside} the
+        detected regions. On these datasets DCP over-dehazes everywhere, consistent with the $\omega$ and
+        $t_0$ ablations, so part of the targeted gain is simply ``dehazing less''. On SOTS indoor, however,
+        the global floor peaks at 0.4 and falls to 17.96\,dB at 0.7, below the baseline, because it washes
+        out regions that DCP handles correctly. The targeted floor stays at or above the baseline for every
+        value tried.
+  \item \textbf{Conclusion.} The targeted floor is the \emph{safer} correction, not the stronger one: it
+        repairs the failure regions without degrading anything else, whereas the global floor's benefit
+        depends on how strongly the dataset is over-dehazed.
+  \item \textbf{Limitations} (Fig.~\ref{fig:failures}). The smoothed mask still produces visible halos
+        where a bright region meets a dark one. A colour threshold cannot tell a white wall from a hazy
+        coloured wall, so some indoor images get worse (row 4: 15.0 to 11.6\,dB).
+\end{itemize}
+
+%======================================================================
+\section{Discussion}
+
+\paragraph{What worked.}
+\begin{itemize}
+  \item The from-scratch pipeline reproduces DCP's qualitative behaviour and passes a round trip with known
+        ground truth.
+  \item The refinement comparison is unambiguous: the guided filter gives soft-matting quality at about 1\%
+        of its cost, and on the GPU the whole single-image pipeline runs in 20--30\,ms.
+  \item In the video setting the flicker diagnosis correctly predicted which temporal variant would help.
+\end{itemize}
+
+\paragraph{What did not.}
+\begin{itemize}
+  \item Smoothing the transmission over time, the most elaborate variant (V3), did not reduce flicker,
+        and its unwarped form (V2) increased it. A frozen $A$ still leaves the output 1.7 times as
+        flickery as the clean video. This suggests that the remaining flicker comes from the amplification
+        in the recovery step rather than from the transmission estimate.
+  \item On REVIDE, DCP lowers PSNR below the hazy input. The dataset violates the prior over large areas
+        (35\% of pixels are bright and colourless on average), and DCP over-dehazes it.
+\end{itemize}
+
+\paragraph{Deviations from the proposal.}
+\begin{itemize}
+  \item PyTorch replaces NumPy/SciPy as the array backend, so that the pipeline runs on the GPU, and the
+        CG solver is our own.
+  \item ROI variance is reported as a standard deviation, in grey levels, for readability.
+  \item REVIDE frames are downscaled to 960\,px width.
+  \item Motion for the temporal metrics is estimated on the ground-truth frames.
+\end{itemize}
+
+%======================================================================
+\section{Conclusion}
+
+We implemented single-image DCP with soft-matting, guided-filter and fast-guided-filter refinement, a
+temporally regularised video extension with four variants, and a failure analysis with one mitigation, all
+on a GPU array backend with no learned components. The main findings are:
+\begin{enumerate}
+  \item The guided filter matches soft matting in quality at two orders of magnitude lower cost.
+  \item Atmospheric-light jitter is the dominant identifiable source of video flicker, and an EMA on $A$
+        (V1, $\alpha=0.9$) is the best temporal variant: 25\% less flicker for 0.3\,dB of PSNR.
+  \item Flow-warped smoothing of the transmission does not reduce flicker.
+  \item Bright, colourless regions cost up to 3.7\,dB on SOTS outdoor. A region-specific transmission floor
+        repairs them without side effects elsewhere, but a global floor shows that much of DCP's error on
+        these benchmarks is general over-dehazing.
+\end{enumerate}
+Two directions follow from these results: limiting the $1/t$ amplification of temporal noise in the recovery
+step, and moving optical flow to the GPU so that V3 runs in real time.
+
+\paragraph{Reproducibility.} Every number and figure in this report can be regenerated with
+\code{python scripts/run\_all.py}. The run executes the tests, the SOTS benchmark and ablations, the timing,
+the REVIDE sweep and diagnosis, the failure analysis and the demonstration videos (side-by-side V0/V1/V3 clips
+and transmission maps for sequence E006), and then rebuilds the summary tables and figures.
+\code{eval/video\_fps.py} produces the FPS table. The README lists the data sources and setup.
+
+%======================================================================
+\begin{thebibliography}{9}
+\small
+\bibitem{he2009dcp} K.~He, J.~Sun and X.~Tang. Single image haze removal using dark channel prior.
+  In \emph{CVPR}, 2009.
+\bibitem{he2011dcp} K.~He, J.~Sun and X.~Tang. Single image haze removal using dark channel prior.
+  \emph{IEEE TPAMI}, 33(12):2341--2353, 2011.
+\bibitem{he2010guided} K.~He, J.~Sun and X.~Tang. Guided image filtering. In \emph{ECCV}, 2010.
+\bibitem{he2015fast} K.~He and J.~Sun. Fast guided filter. \emph{arXiv:1505.00996}, 2015.
+\bibitem{levin2008matting} A.~Levin, D.~Lischinski and Y.~Weiss. A closed-form solution to natural image
+  matting. \emph{IEEE TPAMI}, 30(2):228--242, 2008.
+\bibitem{vanherk1992} M.~van Herk. A fast algorithm for local minimum and maximum filters on rectangular and
+  octagonal kernels. \emph{Pattern Recognition Letters}, 13(7):517--521, 1992.
+\bibitem{gil1993} J.~Gil and M.~Werman. Computing 2-D min, median, and max filters.
+  \emph{IEEE TPAMI}, 15(5):504--507, 1993.
+\bibitem{li2019reside} B.~Li, W.~Ren, D.~Fu, D.~Tao, D.~Feng, W.~Zeng and Z.~Wang. Benchmarking
+  single-image dehazing and beyond. \emph{IEEE TIP}, 28(1):492--505, 2019.
+\bibitem{zhang2021revide} X.~Zhang, H.~Dong, J.~Pan, C.~Zhu, Y.~Tai, C.~Wang, J.~Li, F.~Huang and F.~Wang.
+  Learning to restore hazy video: a new real-world dataset and a new method. In \emph{CVPR}, 2021.
+\bibitem{kroeger2016dis} T.~Kroeger, R.~Timofte, D.~Dai and L.~Van~Gool. Fast optical flow using dense
+  inverse search. In \emph{ECCV}, 2016.
+\end{thebibliography}
+
+\end{document}

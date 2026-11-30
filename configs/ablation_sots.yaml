@@ -1,0 +1,8 @@
+# One-factor-at-a-time ablation around configs/default.yaml (PLAN.md Phase 2).
+# The refinement-method factor is run separately (configs/refinement_sots.yaml)
+# with --workers 1 so its runtimes are clean.
+factors:
+  patch: [3, 7, 15, 31]
+  omega: [0.8, 0.85, 0.9, 0.95, 1.0]
+  A_method: [brightest, mean_top]
+  t0: [0.05, 0.1, 0.2, 0.3]

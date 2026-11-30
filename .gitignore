@@ -1,0 +1,9 @@
+data/
+results/
+__pycache__/
+*.pyc
+.pytest_cache/
+report/*.aux
+report/*.log
+report/*.out
+report/*.synctex.gz
