@@ -1,0 +1,6 @@
+[indoor] psnr=19.8629 ssim=0.8590 ciede2000=7.3924 seconds=0.0537
+[outdoor] psnr=17.0690 ssim=0.8589 ciede2000=10.7207 seconds=0.0254
+
+real	1m9.249s
+user	0m0.015s
+sys	0m0.000s

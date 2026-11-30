@@ -1,0 +1,11 @@
+C005 A_jitter=0.0086 flicker_baseline=2.5537 flicker_fixed_A=2.2907 flicker_fixed_A_stable_T=2.7379 share_A=0.1693 share_T=-0.2878 share_residual=1.1185 clip_flip_fraction=0.0344 residual_flicker_on_clip_flips=0.0436
+E005 A_jitter=0.0005 flicker_baseline=1.3296 flicker_fixed_A=1.3179 flicker_fixed_A_stable_T=1.6653 share_A=0.0356 share_T=-1.0539 share_residual=2.0183 clip_flip_fraction=0.0110 residual_flicker_on_clip_flips=0.0153
+E006 A_jitter=0.0068 flicker_baseline=3.0488 flicker_fixed_A=1.9812 flicker_fixed_A_stable_T=2.6608 share_A=0.5211 share_T=-0.3317 share_residual=0.8106 clip_flip_fraction=0.0193 residual_flicker_on_clip_flips=0.0319
+J004 A_jitter=0.0204 flicker_baseline=2.1739 flicker_fixed_A=1.5594 flicker_fixed_A_stable_T=2.2371 share_A=0.5234 share_T=-0.5773 share_residual=1.0538 clip_flip_fraction=0.0218 residual_flicker_on_clip_flips=0.0432
+L006 A_jitter=0.0067 flicker_baseline=2.3878 flicker_fixed_A=1.7587 flicker_fixed_A_stable_T=2.1654 share_A=0.4533 share_T=-0.2931 share_residual=0.8398 clip_flip_fraction=0.0180 residual_flicker_on_clip_flips=0.0342
+W002 A_jitter=0.0127 flicker_baseline=2.3307 flicker_fixed_A=1.4326 flicker_fixed_A_stable_T=1.9302 share_A=0.6749 share_T=-0.3740 share_residual=0.6991 clip_flip_fraction=0.0291 residual_flicker_on_clip_flips=0.0557
+wrote results\phase3\flicker_diagnosis.csv
+
+real	4m49.327s
+user	0m0.016s
+sys	0m0.015s

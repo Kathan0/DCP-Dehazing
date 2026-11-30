@@ -1,0 +1,12 @@
+refine=none [indoor] psnr=17.9459 ssim=0.7774 ciede2000=8.5010 seconds=0.0773
+refine=none [outdoor] psnr=15.7016 ssim=0.7934 ciede2000=11.6625 seconds=0.0623
+refine=soft_matting [indoor] psnr=19.7075 ssim=0.8580 ciede2000=7.4737 seconds=2.3326
+refine=soft_matting [outdoor] psnr=16.8808 ssim=0.8549 ciede2000=10.8598 seconds=2.2792
+refine=guided [indoor] psnr=19.8629 ssim=0.8590 ciede2000=7.3924 seconds=0.0775
+refine=guided [outdoor] psnr=17.0690 ssim=0.8589 ciede2000=10.7207 seconds=0.0720
+refine=fast_guided [indoor] psnr=19.8025 ssim=0.8539 ciede2000=7.4726 seconds=0.0838
+refine=fast_guided [outdoor] psnr=17.0035 ssim=0.8529 ciede2000=10.7847 seconds=0.0715
+
+real	62m39.118s
+user	0m0.030s
+sys	0m0.015s

@@ -1,0 +1,34 @@
+patch=3 [indoor] psnr=15.3593 ssim=0.7204 ciede2000=12.6083 seconds=0.1470
+patch=3 [outdoor] psnr=13.1995 ssim=0.7028 ciede2000=16.4080 seconds=0.0781
+patch=7 [indoor] psnr=17.5609 ssim=0.8063 ciede2000=9.8542 seconds=0.0505
+patch=7 [outdoor] psnr=15.0081 ssim=0.7994 ciede2000=13.4003 seconds=0.0453
+patch=15 [indoor] psnr=19.8629 ssim=0.8590 ciede2000=7.3924 seconds=0.0477
+patch=15 [outdoor] psnr=17.0690 ssim=0.8589 ciede2000=10.7207 seconds=0.0430
+patch=31 [indoor] psnr=21.4195 ssim=0.8799 ciede2000=6.1092 seconds=0.0370
+patch=31 [outdoor] psnr=19.2492 ssim=0.8988 ciede2000=8.4776 seconds=0.0322
+omega=0.8 [indoor] psnr=20.5001 ssim=0.8466 ciede2000=6.7004 seconds=0.0330
+omega=0.8 [outdoor] psnr=21.2856 ssim=0.9176 ciede2000=6.6492 seconds=0.0253
+omega=0.85 [indoor] psnr=20.8831 ssim=0.8557 ciede2000=6.4204 seconds=0.0323
+omega=0.85 [outdoor] psnr=20.2343 ssim=0.9107 ciede2000=7.5142 seconds=0.0275
+omega=0.9 [indoor] psnr=20.7681 ssim=0.8614 ciede2000=6.5930 seconds=0.0345
+omega=0.9 [outdoor] psnr=18.8194 ssim=0.8937 ciede2000=8.8226 seconds=0.0452
+omega=0.95 [indoor] psnr=19.8629 ssim=0.8590 ciede2000=7.3924 seconds=0.0477
+omega=0.95 [outdoor] psnr=17.0690 ssim=0.8589 ciede2000=10.7207 seconds=0.0430
+omega=1.0 [indoor] psnr=18.1171 ssim=0.8321 ciede2000=9.0449 seconds=0.0498
+omega=1.0 [outdoor] psnr=15.1778 ssim=0.7968 ciede2000=13.2398 seconds=0.0414
+A_method=brightest [indoor] psnr=19.8629 ssim=0.8590 ciede2000=7.3924 seconds=0.0477
+A_method=brightest [outdoor] psnr=17.0690 ssim=0.8589 ciede2000=10.7207 seconds=0.0430
+A_method=mean_top [indoor] psnr=19.9702 ssim=0.8591 ciede2000=7.3541 seconds=0.0315
+A_method=mean_top [outdoor] psnr=17.4157 ssim=0.8595 ciede2000=10.3867 seconds=0.0246
+t0=0.05 [indoor] psnr=19.8624 ssim=0.8589 ciede2000=7.3936 seconds=0.0280
+t0=0.05 [outdoor] psnr=17.0574 ssim=0.8585 ciede2000=10.7370 seconds=0.0238
+t0=0.1 [indoor] psnr=19.8629 ssim=0.8590 ciede2000=7.3924 seconds=0.0477
+t0=0.1 [outdoor] psnr=17.0690 ssim=0.8589 ciede2000=10.7207 seconds=0.0430
+t0=0.2 [indoor] psnr=19.9053 ssim=0.8598 ciede2000=7.3482 seconds=0.0328
+t0=0.2 [outdoor] psnr=17.4809 ssim=0.8680 ciede2000=10.2285 seconds=0.0261
+t0=0.3 [indoor] psnr=20.3138 ssim=0.8642 ciede2000=7.0016 seconds=0.0330
+t0=0.3 [outdoor] psnr=18.3633 ssim=0.8817 ciede2000=9.3171 seconds=0.0268
+
+real	17m18.241s
+user	0m0.000s
+sys	0m0.000s

@@ -1,0 +1,20 @@
+[indoor] cuda none                9.8 ms
+[indoor] cuda soft_matting     3031.4 ms
+[indoor] cuda guided             28.4 ms
+[indoor] cuda fast_guided        30.2 ms
+[indoor] cpu  none               58.5 ms
+[indoor] cpu  soft_matting    59700.9 ms
+[indoor] cpu  guided            240.8 ms
+[indoor] cpu  fast_guided       132.9 ms
+[outdoor] cuda none                8.3 ms
+[outdoor] cuda soft_matting     2213.8 ms
+[outdoor] cuda guided             20.7 ms
+[outdoor] cuda fast_guided        21.9 ms
+[outdoor] cpu  none               88.8 ms
+[outdoor] cpu  soft_matting    49300.9 ms
+[outdoor] cpu  guided            203.0 ms
+[outdoor] cpu  fast_guided       116.0 ms
+
+real	39m14.520s
+user	0m0.015s
+sys	0m0.015s

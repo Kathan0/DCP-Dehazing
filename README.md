@@ -50,8 +50,8 @@ eval/       datasets, metrics and runners (bench_sots, timing, bench_revide, sky
 configs/    default.yaml (all parameters), video.yaml, ablation YAMLs
 scripts/    dehaze.py (one image), make_demo.py (videos, maps), make_figures.py, run_all.py
 tests/      pytest suite (runs on CPU and, if available, GPU)
-data/       datasets (git-ignored, see below)
-results/    benchmark outputs, figures and summary tables (git-ignored)
+data/       datasets (see below)
+results/    benchmark outputs, figures, summary tables and demo videos
 ```
 
 ## Setup
@@ -67,7 +67,7 @@ there is no neural network. Install a CUDA build of PyTorch to use an NVIDIA GPU
 
 ### Data
 
-Both datasets go in `data/`. The folder is git-ignored.
+Both datasets go in `data/`.
 
 ```
 data/SOTS/{indoor,outdoor}/{hazy,gt}/...                 RESIDE SOTS (500 + 500 images)

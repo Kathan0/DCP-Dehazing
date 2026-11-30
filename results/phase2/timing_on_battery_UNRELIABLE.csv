@@ -1,0 +1,17 @@
+subset,device,refine,images,median_seconds
+indoor,cuda,none,20,0.00928784999268828
+indoor,cuda,soft_matting,20,2.596269449997635
+indoor,cuda,guided,20,0.023214450004161336
+indoor,cuda,fast_guided,20,0.02486950000457
+indoor,cpu,none,20,0.1038051999930758
+indoor,cpu,soft_matting,20,54.92267454999819
+indoor,cpu,guided,20,0.04742364999401616
+indoor,cpu,fast_guided,20,0.02972235000197543
+outdoor,cuda,none,20,0.007256749995576683
+outdoor,cuda,soft_matting,20,1.4320233999969787
+outdoor,cuda,guided,20,0.01096510000206763
+outdoor,cuda,fast_guided,20,0.011313049995806068
+outdoor,cpu,none,20,0.019979350006906316
+outdoor,cpu,soft_matting,20,10.707811799999035
+outdoor,cpu,guided,20,0.21120674999110634
+outdoor,cpu,fast_guided,20,0.11829220000072382
