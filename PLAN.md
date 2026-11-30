@@ -174,7 +174,7 @@ V1 uses Eq. 5 only; V2 uses Eq. 5 plus Eq. 6 without warping or masking; V3 uses
 ## 4. Dependencies and Data
 
 - **Python 3** with `numpy`, `torch` (CUDA build for GPU use), `opencv-contrib-python`, `scikit-image`, `matplotlib`, `pyyaml` and `pytest`. The contrib build is needed only for `ximgproc.guidedFilter` in tests.
-- **Datasets** (downloaded manually into the `data/` folder): RESIDE SOTS (indoor + outdoor) and REVIDE (paired hazy/clear video).
+- **Datasets** (downloaded manually into the git-ignored `data/` folder): RESIDE SOTS (indoor + outdoor) and REVIDE (paired hazy/clear video).
 
 ## 5. Gaps in the Proposal and Chosen Defaults
 
