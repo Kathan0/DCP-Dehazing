@@ -1,0 +1,20 @@
+<section id="prior">
+<div class="head">
+<p class="eyebrow">THE METHOD</p>
+<h2>In haze-free patches, some channel is almost black</h2>
+</div>
+<p class="lead">He, Sun and Tang’s Dark Channel Prior turns that observation into an estimate of <i>t</i>. Five stages, each written from its equation:</p>
+<div class="row" style="gap:16px">
+<div class="step in" style="--i:0"><h3>Dark channel</h3><p class="note">min over colour, then over a 15×15 patch</p></div>
+<x-shape kind="arrow-right" class="arrow"></x-shape>
+<div class="step in" style="--i:1"><h3>Airlight A</h3><p class="note">brightest pixel among the top 0.1% of the dark channel</p></div>
+<x-shape kind="arrow-right" class="arrow"></x-shape>
+<div class="step in" style="--i:2"><h3>Raw t</h3><p class="note">1 − ω · dark(I / A), ω = 0.95</p></div>
+<x-shape kind="arrow-right" class="arrow"></x-shape>
+<div class="step in" style="--i:3"><h3>Refine t</h3><p class="note">soft matting, guided filter or fast guided filter</p></div>
+<x-shape kind="arrow-right" class="arrow"></x-shape>
+<div class="step in" style="--i:4"><h3>Recover J</h3><p class="note">(I − A) / max(t, t₀) + A, t₀ = 0.1</p></div>
+</div>
+<div class="page"></div>
+<aside>The prior: in most local patches of a haze-free outdoor image, at least one colour channel has a very dark pixel. Haze adds airlight and lifts that minimum, so the dark channel of the hazy image measures how much haze there is. The pipeline has five stages. Refinement is needed because the raw transmission is constant within each patch and so looks blocky; we implemented three refiners and compare them.</aside>
+</section>

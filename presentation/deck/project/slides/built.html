@@ -1,0 +1,14 @@
+<section id="built">
+<div class="head">
+<p class="eyebrow">IMPLEMENTATION</p>
+<h2>Every stage from scratch, running on the GPU</h2>
+</div>
+<div class="row">
+<div class="card in" style="--i:0"><p class="big blue">O(N)</p><p>van Herk / Gil–Werman min filter for the dark channel: three comparisons per pixel at any patch size.</p></div>
+<div class="card in" style="--i:1"><p class="big blue">CG</p><p>Our own sparse matting Laplacian and Jacobi-preconditioned conjugate-gradient solver.</p></div>
+<div class="card in" style="--i:2"><p class="big blue">85</p><p>Tests, run on CPU and GPU, including a synthetic round trip with known A and t.</p></div>
+</div>
+<p class="lead">PyTorch serves only as a GPU array library: no learned component and no training anywhere. OpenCV’s erosion and guided filter appear only in tests, as references.</p>
+<div class="page"></div>
+<aside>The proposal required every stage of the method to be ours, with libraries only for infrastructure. The dark channel uses the van Herk / Gil–Werman sliding minimum, the guided filter uses our own integral-image box filter, and soft matting uses our own Laplacian assembly and conjugate-gradient solver. At the team's request everything runs on PyTorch tensors, so the same code runs on GPU or CPU, and a test checks the two agree. The round-trip test hazes a synthetic scene with a known A and t, and checks we recover A to one part in a million.</aside>
+</section>

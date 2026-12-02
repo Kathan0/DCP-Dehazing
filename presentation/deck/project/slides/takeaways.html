@@ -1,0 +1,13 @@
+<section id="takeaways" class="statement">
+<p class="eyebrow">WHAT WE FOUND</p>
+<h2>Four takeaways</h2>
+<div class="col" style="gap:28px">
+<div class="point in" style="--i:0"><p class="num">1</p><p class="lead">The guided filter gives soft-matting quality at about 1% of the cost: 20–30 ms per image on the GPU.</p></div>
+<div class="point in" style="--i:1"><p class="num">2</p><p class="lead">Airlight jitter is the flicker we can remove: smoothing A (V1) cuts flicker by 25%.</p></div>
+<div class="point in" style="--i:2"><p class="num">3</p><p class="lead">Smoothing t cannot help: what remains is the input’s own changes, amplified by 1/t.</p></div>
+<div class="point in" style="--i:3"><p class="num">4</p><p class="lead">Bright, colourless regions cost up to 3.7 dB; a targeted floor repairs them without side effects.</p></div>
+</div>
+<p class="note">Thank you. Questions?</p>
+<div class="page"></div>
+<aside>To sum up. Single image: refinement matters, and the guided filter is the right choice. Video: freeze or smooth the airlight; smoothing the transmission, even with perfect flow, does not help, because the remaining flicker is amplification of the input. Two directions follow: damping that amplification in dense haze, and moving optical flow to the GPU so V3-style methods can run in real time. Failure case: the targeted floor is safe; a global floor helps more only where DCP over-dehazes everything.</aside>
+</section>

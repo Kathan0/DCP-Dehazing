@@ -1,0 +1,20 @@
+{
+  "v": 5,
+  "createdOnFiles": {"v": 1, "at": "2026-12-02T10:00:00Z"},
+  "lists": "css",
+  "format": {"v": 1, "shared": ["project/deck.css"]},
+  "title": "Haze Removal via Dark Channel Prior",
+  "cover": "cover",
+  "order": ["cover", "problem", "prior", "built", "maps", "tradeoff", "sots", "video", "diagnosis", "byhaze", "variants", "demo", "failure", "mitigation", "takeaways"],
+  "sections": {
+    "s1": {"description": "Single image: the Dark Channel Prior, built from scratch, and how its refinement methods compare.", "start": "cover"},
+    "s2": {"description": "Video: where per-frame DCP flicker comes from, and which temporal variant reduces it.", "start": "video"},
+    "s3": {"description": "Failure case: bright, colourless regions, and a targeted transmission floor.", "start": "failure"},
+    "s4": {"description": "What we found.", "start": "takeaways"}
+  },
+  "faces": {
+    "space-grotesk": {"family": "Space Grotesk", "href": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&display=swap"},
+    "inter": {"family": "Inter", "href": "https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap"}
+  },
+  "designSystems": []
+}

@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from dcp.io import load_config
-from dcpvid.diagnose import clip_state
+from dcpvid.diagnose import clip_state, flicker_by_transmission
 from dcpvid.flow import motion_to_previous, to_gray_u8, warp
 from dcpvid.temporal import TemporalDehazer
 from eval.temporal_metrics import flicker, ground_truth_motion, roi_std
@@ -52,6 +52,37 @@ def test_v3_on_static_video_equals_v2():
         out2, out3 = v2.process(frame), v3.process(frame)
     assert out3["mask"].mean() > 0.99
     np.testing.assert_allclose(out3["J"], out2["J"], atol=1e-4)
+
+
+def test_v3_with_zero_motion_equals_v2_on_a_changing_video():
+    cfg = load_config(VIDEO_CONFIG)
+    frames = [_hazy(_textured_frame(seed), [0.9, 0.9, 0.95]) for seed in range(3)]
+    no_motion = (np.zeros(frames[0].shape[:2] + (2,), np.float32),
+                 np.ones(frames[0].shape[:2], np.float32))
+    v2 = TemporalDehazer(cfg, "V2", alpha=0.7, beta=0.7)
+    v3 = TemporalDehazer(cfg, "V3", alpha=0.7, beta=0.7)
+    for frame in frames:
+        out2, out3 = v2.process(frame), v3.process(frame, motion=no_motion)
+    np.testing.assert_allclose(out3["J"], out2["J"], atol=1e-5)
+
+
+def test_flicker_by_transmission_matches_pure_amplification():
+    # Static camera, constant A and T, so J_k - J_{k-1} = (I_k - I_{k-1}) / T exactly
+    # and the measured flicker must equal the 1/t prediction in every bin.
+    rng = np.random.default_rng(0)
+    A = np.array([0.9, 0.9, 0.9], np.float32)
+    T = np.where(np.arange(64)[None, :] < 32, 0.3, 0.8).astype(np.float32).repeat(48, axis=0)
+    clean = [rng.uniform(0.2, 0.6, (48, 64, 3)).astype(np.float32) for _ in range(4)]
+    hazy = [J * T[..., None] + A * (1 - T[..., None]) for J in clean]
+    outputs = [{"J": (I - A) / T[..., None] + A, "T": T} for I in hazy]
+    no_motion = [(np.zeros((48, 64, 2), np.float32), np.ones((48, 64), np.float32))] * 3
+
+    rows = flicker_by_transmission(hazy, clean, outputs, no_motion, t0=0.1, bins=2, stride=1)
+    assert [round(r["mean_t"], 3) for r in rows] == [0.3, 0.8]
+    for r in rows:
+        assert r["dehazed_vs_clean"] == pytest.approx(1.0, rel=1e-4)
+        assert r["predicted_vs_clean"] == pytest.approx(1.0, rel=1e-4)
+        assert r["input_vs_clean"] == pytest.approx(r["mean_t"], rel=1e-4)
 
 
 def test_v1_reduces_atmospheric_light_jitter():

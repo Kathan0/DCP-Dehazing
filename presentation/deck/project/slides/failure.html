@@ -1,0 +1,10 @@
+<section id="failure" style="padding:128px 128px 160px">
+<div class="head">
+<p class="eyebrow">PART 3 · FAILURE CASE</p>
+<h2>Sky and white walls break the prior</h2>
+</div>
+<img class="figure" src="/_blob/d1820b590a7bd92c9b7a098eefe9e6f0" alt="Two SOTS outdoor scenes, each shown as hazy input, the detected bright colourless region, default DCP at 8.6 and 9.6 dB with a dark or blue sky, DCP with the targeted floor at 12.0 and 14.8 dB, and the ground truth" style="width:1500px; height:545px; align-self:center">
+<p class="note">SOTS outdoor: 18.6 dB for images under 10% bright and colourless, 14.9 dB at 30% or more (r = −0.43).</p>
+<div class="page"></div>
+<aside>Bright, colourless surfaces have no dark pixel in any channel, so DCP reads them as dense haze, sets t near its floor and amplifies them up to ten times: the sky turns dark or blue. We detect such pixels as those whose darkest channel, relative to the airlight, is at least 0.8. On SOTS outdoor PSNR falls steadily as these regions grow. Indoors the effect is weaker, and on REVIDE DCP does poorly on whole frames, not just bright regions.</aside>
+</section>

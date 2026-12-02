@@ -1,0 +1,14 @@
+<section id="diagnosis">
+<div class="head">
+<p class="eyebrow">FLICKER DIAGNOSIS</p>
+<h2>Airlight jitter is the cause we can remove</h2>
+</div>
+<p class="lead">Per-frame DCP changes 2.3× as much between frames as the clean video does. Where does the excess come from?</p>
+<div class="row">
+<div class="card in" style="--i:0"><p class="label">AIRLIGHT JITTER</p><p class="big blue">40%</p><p>of the excess disappears when A is frozen at its median.</p></div>
+<div class="card in" style="--i:1"><p class="label">SMOOTHING t</p><p class="big orange">+49%</p><p>more excess instead of less; +65% with flow from the clean video, so better flow makes it worse.</p></div>
+<div class="card in" style="--i:2"><p class="label">CLIPPING</p><p class="big">4%</p><p>of the remaining flicker sits on the 2% of pixels that flip in or out of clipping.</p></div>
+</div>
+<div class="page"></div>
+<aside>We remove one cause at a time and measure the normalised flicker index, where 1 means as stable as the clean video. Per-frame DCP is at 2.30, so it adds 1.30 of excess. Freezing A at the sequence median removes 40 percent of that, and up to two thirds on some sequences. Adding the flow-warped smoothing of t on top makes flicker worse on every sequence, by 49 percent of the excess. To rule out bad optical flow, we repeated it with flow computed on the clean video, which is the alignment our own metric uses: it got worse still, 65 percent. Clipping is minor. So what is left after freezing A?</aside>
+</section>

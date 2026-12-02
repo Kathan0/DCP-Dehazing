@@ -1,0 +1,16 @@
+<section id="byhaze" style="padding:128px 128px 160px">
+<div class="head">
+<p class="eyebrow">FLICKER DIAGNOSIS · A FROZEN</p>
+<h2>The rest is input changes amplified by 1/t</h2>
+</div>
+<div class="row" style="align-items:center; gap:48px">
+<img class="figure" src="/_blob/7f65dd19365b08f9169c96f0db0d50ec" alt="Frame-to-frame change relative to the clean video, by transmission quartile. The dehazed video falls from 3.6 times the clean video at mean t 0.21 to 1.0 at t 0.52; the prediction from input change divided by t follows the same trend higher; the hazy input stays near 0.85" style="width:978px; height:600px">
+<div class="col grow">
+<div class="col" style="gap:8px"><p class="big orange">3.6×</p><p class="note">the clean video’s flicker where haze is densest (t ≈ 0.21)</p></div>
+<div class="col" style="gap:8px"><p class="big blue">1.0×</p><p class="note">where it is lightest (t ≈ 0.52)</p></div>
+<p>The hazy input is calmer than the clean video. Recovery divides its changes by t, so no smoothing of A or t can remove this.</p>
+</div>
+</div>
+<div class="page"></div>
+<aside>With A frozen, the recovery equation gives J change roughly equal to input change divided by t. We split every pixel by its transmission into quartiles. The hazy input changes less than the clean video everywhere, about 0.85 times, because haze compresses contrast. After dehazing, flicker is 3.6 times the clean video's in the haziest quarter and exactly matches it in the clearest. Pure 1 over t amplification predicts the same trend, a bit higher, partly because the per-frame t moves with the input and partly cancels the change. Smoothing t removes that cancellation, which fits V3 making things worse.</aside>
+</section>

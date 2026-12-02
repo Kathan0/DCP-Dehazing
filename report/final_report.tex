@@ -39,7 +39,8 @@ $100\times$ faster on the GPU and about $250\times$ faster on the CPU. On the RE
 a flicker diagnosis shows that atmospheric-light jitter accounts for 40\% of the flicker that DCP adds,
 and an exponential moving average on $A$ (V1) is the most effective variant, lowering the normalised
 flicker index from 2.30 to 1.72 for a 0.3\,dB loss in PSNR. Smoothing the transmission map, with or
-without optical-flow warping, does not reduce flicker. Finally, we quantify DCP's known failure on bright,
+without optical-flow warping, does not reduce flicker; the flicker that remains comes from the recovery
+step amplifying the input's own changes by $1/t$. Finally, we quantify DCP's known failure on bright,
 colourless regions (PSNR falls from 18.6 to 14.9\,dB on SOTS outdoor as such regions grow) and evaluate one
 mitigation, a region-specific transmission floor, which raises PSNR inside the affected regions from
 15.8 to 20.4\,dB without changing the rest of the image.
@@ -133,6 +134,9 @@ fully vectorised: batched means, covariances and $3\times3$ inverses produce $81
 are collected as a COO matrix (duplicates summed) and converted to CSR. The symmetric positive-definite
 system is solved by our own Jacobi-preconditioned conjugate-gradient solver, started from $\tran$
 (tolerance $10^{-6}$, at most 2000 iterations), with sparse matrix--vector products on the GPU.
+Full-size SOTS images need 2300--2700 iterations to reach the tolerance, so the solve stops at the cap.
+We checked four images: the relative residual there is at most $6\times10^{-5}$, and the transmission
+differs from the fully converged one by less than $5\times10^{-5}$, so no reported number is affected.
 
 \paragraph{Guided filter.} The guided filter~\cite{he2010guided} assumes $t \approx a_k G + b_k$ inside every
 window $\omega_k$ of radius $r$ of a guide $G$ (the grey-scale hazy image). The least-squares solution with
@@ -250,7 +254,7 @@ PSNR, SSIM, CIEDE2000 & scikit-image & for comparability \\
 \end{tabular}
 \end{table}
 
-\paragraph{Tests.} The test suite has 83 tests, run on both CPU and GPU, and all pass. It includes:
+\paragraph{Tests.} The test suite has 85 tests, run on both CPU and GPU, and all pass. It includes:
 \begin{itemize}
   \item the min filter against OpenCV erosion;
   \item exact inversion of~\eqref{eq:recover} wherever $t>t_0$;
@@ -262,7 +266,9 @@ PSNR, SSIM, CIEDE2000 & scikit-image & for comparability \\
   \item the fast guided filter with $s=1$ equals the guided filter;
   \item $L$ is symmetric, has zero row sums and has the constant vector in its null space;
   \item CG on a random SPD system;
-  \item flow warping by an integer shift is exact, and V3 on a static video equals V2;
+  \item flow warping by an integer shift is exact, and V3 equals V2 on a static video, or with zero
+        motion supplied;
+  \item the flicker breakdown by transmission matches pure $1/t$ amplification on a synthetic video;
   \item V1 reduces jitter in $A$, and the sky floor is raised only inside the mask.
 \end{itemize}
 
@@ -374,7 +380,7 @@ Table~\ref{tab:refine} and Figs.~\ref{fig:tradeoff}--\ref{fig:maps} give the hea
         CPU the gap widens to about $250\times$ (0.24\,s against 60\,s), because soft matting's
         sparse solve benefits more from the GPU ($20\times$) than the guided filter does ($9\times$).
   \item \textbf{The fast guided filter} loses only 0.06--0.07\,dB. On the CPU it is $1.8\times$ faster than
-        the full guided filter. On the GPU, at SOTS resolutions ($\approx 620\times460$), both are already
+        the full guided filter. On the GPU, at SOTS resolutions ($620\times460$ indoor, about $550\times413$ outdoor), both are already
         bound by kernel-launch overhead and run in the same time. Its advantage appears on larger
         frames, so it is the refiner used for video.
 \end{itemize}
@@ -469,15 +475,64 @@ against 0.85 for the hazy input). Table~\ref{tab:diagnosis} attributes this exce
   \item \textbf{Atmospheric-light jitter is the dominant identified source.} Freezing $A$ removes 40\% of
         the excess on average, and 45--67\% on four of the six sequences.
   \item \textbf{Transmission jitter cannot be removed by temporal smoothing.} Adding the flow-warped EMA on
-        $T$ \emph{increases} flicker on every sequence (share $-0.49$). Warping errors, bilinear resampling and
-        the switching between smoothed and raw estimates at mask boundaries add more frame-to-frame change
-        than the min-filter jitter they remove.
+        $T$ \emph{increases} flicker on every sequence (share $-0.49$).
+  \item \textbf{This is not a flow-quality problem.} Repeating that run with motion estimated on the clean
+        video, so that the warp is as good as our metric's own alignment, makes flicker \emph{worse}
+        still on every sequence (2.36 against 2.23; share $-0.65$).
   \item \textbf{Clipping jitter is minor.} Only 2.2\% of reliable pixels change clip state between frames,
         and they carry 4\% of the remaining flicker.
 \end{itemize}
-Even with $A$ frozen, the flicker index stays at 1.72. A plausible explanation, which we did not measure
-separately, is that~\eqref{eq:recover} amplifies any frame-to-frame change in $I$ by $1/t$. A perfectly
-stable $A$ and $T$ would therefore still turn the input's small changes (0.85) into larger output changes.
+
+\paragraph{Where the remaining flicker comes from.} Even with $A$ frozen, the flicker index stays at 1.72.
+With $A$ fixed and $t$ steady, Eq.~\eqref{eq:recover} gives $J_k - J_{k-1} \approx (I_k - I_{k-1})/t$: any
+change already present in the input is amplified by $1/t$. To test this, we split every reliable pixel of
+the fixed-$A$ run into quartiles of its transmission and compare three frame-to-frame changes with the clean
+video's change in the same pixels: the dehazed output's, the hazy input's, and the input's divided by
+$\max(t, t_0)$, which is what amplification alone predicts (Table~\ref{tab:byhaze},
+Fig.~\ref{fig:byhaze}).
+\begin{itemize}
+  \item The hazy input changes \emph{less} than the clean video in every quartile (0.83--0.89), because
+        haze compresses contrast.
+  \item The dehazed output's flicker falls steadily with $t$: $3.6\times$ the clean video's in the
+        haziest quarter ($t\approx0.21$), down to $1.0\times$, as stable as the clean video, in the
+        clearest ($t\approx0.52$). On all six sequences it is highest in the haziest quarter and lowest in
+        the clearest.
+  \item Amplification alone predicts the same trend, at $1.2$--$1.7\times$ the measured value. The
+        measured value can sit below the
+        prediction because clipping limits large values of $J$, and because the per-frame $T$ moves
+        with $I$: when local haze rises, $|I-A|$ shrinks and $t$ drops with it, so the two partly cancel.
+        Smoothing $T$ removes that cancellation, which is consistent with V3 adding flicker, and adding
+        more of it the better the flow is.
+\end{itemize}
+So the flicker that survives a stable $A$ is mostly the recovery step amplifying the input's own small
+changes by $1/t$. No temporal smoothing of $A$ or $T$ can remove it; doing so would require damping the
+amplification itself, for example a higher $t_0$ where the haze is dense.
+
+\begin{table}[t]
+\centering\small
+\caption{Flicker by transmission quartile, with $A$ frozen (mean over the 6 REVIDE test sequences). Each
+change is relative to the clean video's change in the same pixels.}
+\label{tab:byhaze}
+\begin{tabular}{ccccc}
+\toprule
+Quartile ($t$ range) & Mean $t$ & Hazy input & Predicted (input$/t$) & Dehazed \\
+\midrule
+1 (0.06--0.25) & 0.21 & 0.84 & 4.46 & 3.59 \\
+2 (0.25--0.35) & 0.30 & 0.85 & 3.01 & 2.12 \\
+3 (0.35--0.45) & 0.40 & 0.83 & 2.10 & 1.35 \\
+4 (0.45--0.74) & 0.52 & 0.89 & 1.71 & 1.02 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{flicker_by_transmission.png}
+\caption{Frame-to-frame change relative to the clean video, by transmission quartile, with $A$ frozen. The
+dehazed video is as stable as the clean one where the haze is light and $3.6\times$ less stable where it is
+dense, following the $1/t$ amplification of the input's own changes.}
+\label{fig:byhaze}
+\end{figure}
 
 \subsection{Temporal variants on REVIDE}
 
@@ -518,7 +573,7 @@ Table~\ref{tab:video} and Fig.~\ref{fig:video} confirm the diagnosis.
 \begin{itemize}
   \item \textbf{V1} reduces flicker monotonically with $\alpha$. At $\alpha=0.9$ the flicker index falls by
         25\% (2.30 to 1.72) and the ROI standard deviation by 23\% (16.6 to 12.8 grey levels), for a
-        0.28\,dB loss in PSNR, because a slowly adapting $A$ lags behind real illumination changes.
+        0.29\,dB loss in PSNR, because a slowly adapting $A$ lags behind real illumination changes.
   \item \textbf{V2} is worse than V0 at every $\beta$. Without motion compensation, the previous frame's
         transmission is blended into the wrong pixels as the camera moves, so ghosted edges travel with the
         stale $T$ instead of with the scene. This raises the flicker index, the ROI deviation (23.0 at
@@ -630,7 +685,7 @@ Table~\ref{tab:mitigation} and Figs.~\ref{fig:floorsweep}--\ref{fig:failures} ev
 \begin{itemize}
   \item \textbf{It fixes the regions it targets.} At $t_0^{\mathrm{sky}}=0.4$, PSNR inside the detected
         regions rises from 15.8 to 20.4\,dB on SOTS outdoor, from 20.3 to 22.5\,dB on SOTS indoor and from
-        11.9 to 16.6\,dB on REVIDE. PSNR elsewhere changes by at most 0.03\,dB, and the whole image
+        11.9 to 16.6\,dB on REVIDE. PSNR elsewhere changes by at most 0.02\,dB, and the whole image
         improves by 1.8, 0.5 and 1.6\,dB respectively. The gain grows with the bright-colourless fraction
         (Fig.~\ref{fig:skyscatter}, bottom).
   \item \textbf{The control changes the interpretation.} Raising the floor everywhere gains even more on
@@ -663,9 +718,10 @@ Table~\ref{tab:mitigation} and Figs.~\ref{fig:floorsweep}--\ref{fig:failures} ev
 \paragraph{What did not.}
 \begin{itemize}
   \item Smoothing the transmission over time, the most elaborate variant (V3), did not reduce flicker,
-        and its unwarped form (V2) increased it. A frozen $A$ still leaves the output 1.7 times as
-        flickery as the clean video. This suggests that the remaining flicker comes from the amplification
-        in the recovery step rather than from the transmission estimate.
+        and its unwarped form (V2) increased it; better flow made V3 worse, not better. A frozen $A$ still
+        leaves the output 1.7 times as flickery as the clean video, and the breakdown by haze level shows
+        that this comes from the recovery step amplifying the input's changes by $1/t$, not from the
+        transmission estimate.
   \item On REVIDE, DCP lowers PSNR below the hazy input. The dataset violates the prior over large areas
         (35\% of pixels are bright and colourless on average), and DCP over-dehazes it.
 \end{itemize}
@@ -689,7 +745,9 @@ on a GPU array backend with no learned components. The main findings are:
   \item The guided filter matches soft matting in quality at two orders of magnitude lower cost.
   \item Atmospheric-light jitter is the dominant identifiable source of video flicker, and an EMA on $A$
         (V1, $\alpha=0.9$) is the best temporal variant: 25\% less flicker for 0.3\,dB of PSNR.
-  \item Flow-warped smoothing of the transmission does not reduce flicker.
+  \item Flow-warped smoothing of the transmission does not reduce flicker, even with flow from the clean
+        video. The flicker left after freezing $A$ is the $1/t$ amplification of the input's own changes:
+        $3.6\times$ the clean video's where the haze is dense, $1.0\times$ where it is light.
   \item Bright, colourless regions cost up to 3.7\,dB on SOTS outdoor. A region-specific transmission floor
         repairs them without side effects elsewhere, but a global floor shows that much of DCP's error on
         these benchmarks is general over-dehazing.

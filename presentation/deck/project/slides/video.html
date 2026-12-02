@@ -1,0 +1,16 @@
+<section id="video" class="night">
+<div class="head">
+<p class="eyebrow">PART 2 · VIDEO</p>
+<h2>Four ways to dehaze a video</h2>
+</div>
+<p class="lead">Run frame by frame, DCP flickers: A comes from a few extreme pixels and t from a minimum filter, so both jitter even where the scene does not change.</p>
+<div class="row">
+<div class="card in" style="--i:0"><p class="big blue">V0</p><p>Per-frame DCP, no temporal handling. The baseline.</p></div>
+<div class="card in" style="--i:1"><p class="big blue">V1</p><p>Exponential moving average on the airlight A.</p></div>
+<div class="card in" style="--i:2"><p class="big blue">V2</p><p>V1, plus an average on t without motion compensation.</p></div>
+<div class="card in" style="--i:3"><p class="big blue">V3</p><p>V1, plus an average on t warped by optical flow, with an occlusion mask.</p></div>
+</div>
+<p class="note">REVIDE test split: 6 real hazy indoor videos with clean ground truth, 284 frames at 960 px width.</p>
+<div class="page"></div>
+<aside>The second half of the project. Per-frame DCP is unstable over time because both estimates come from extremal statistics. The proposal lists three candidate causes: airlight jitter, transmission jitter and clipping jitter. We built four variants of increasing sophistication. V3 is the proposal's main idea: warp the previous transmission with optical flow, blend it in, and fall back to the per-frame estimate where the flow fails a forward-backward check. All four use the fast guided filter.</aside>
+</section>

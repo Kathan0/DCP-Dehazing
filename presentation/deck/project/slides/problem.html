@@ -1,0 +1,15 @@
+<section id="problem">
+<div class="head">
+<p class="eyebrow">THE PROBLEM</p>
+<h2>Haze mixes the scene with scattered airlight</h2>
+</div>
+<p class="equation"><i>I</i>(<i>x</i>) = <i>J</i>(<i>x</i>) <i>t</i>(<i>x</i>) + <i>A</i> (1 − <i>t</i>(<i>x</i>))</p>
+<div class="row">
+<div class="card in" style="--i:0"><h3>J — the scene</h3><p>The haze-free image we want back.</p></div>
+<div class="card in" style="--i:1"><h3>t — transmission</h3><p>How much scene light survives; falls with depth.</p></div>
+<div class="card in" style="--i:2"><h3>A — airlight</h3><p>The colour of the haze itself, one value per image.</p></div>
+</div>
+<p class="lead">Four unknowns per pixel, three observations. On video, a second problem: per-frame dehazing flickers.</p>
+<div class="page"></div>
+<aside>The scattering model: what the camera sees is the scene, attenuated by the transmission, plus airlight. For each pixel we observe three colour values but need to recover the three colour values of J and the transmission, and A is unknown too. So the problem is under-constrained. Applied to video frame by frame, dehazing also flickers, which the original paper never addresses.</aside>
+</section>

@@ -212,6 +212,27 @@ def fidelity_vs_stability(summary, path):
     save(fig, path, "REVIDE: fidelity vs temporal stability")
 
 
+def flicker_by_haze(rows, path):
+    """Flicker (relative to the clean video) per transmission quartile, measured on
+    the fixed-A run, against what 1/t amplification of the input alone predicts."""
+    means = sorted((r for r in rows if r["sequence"] == "mean"), key=lambda r: r["mean_t"])
+    ts = [r["mean_t"] for r in means]
+    fig, ax = plt.subplots(figsize=(7.5, 4.6))
+    ax.axhline(1.0, color=TEXT_2, lw=1, ls="--", zorder=1)
+    ax.annotate("clean video", (0.0, 1.0), xycoords=("axes fraction", "data"),
+                xytext=(4, 4), textcoords="offset points", fontsize=8, color=TEXT_2, ha="left")
+    for key, label, color in (("dehazed_vs_clean", "dehazed (A frozen)", SERIES[0]),
+                              ("predicted_vs_clean", "predicted: input change / t", SERIES[1]),
+                              ("input_vs_clean", "hazy input", SERIES[2])):
+        ax.plot(ts, [r[key] for r in means], "-o", color=color, lw=1.5, ms=7,
+                markeredgecolor=SURFACE, markeredgewidth=1.5, label=label, zorder=3)
+    ax.set_xlabel("Mean transmission t in the quartile (left = densest haze)")
+    ax.set_ylabel("Frame-to-frame change / clean video's")
+    ax.set_ylim(bottom=0)
+    ax.legend(loc="best")
+    save(fig, path, "REVIDE: flicker grows where the haze is dense")
+
+
 def phase3(folder):
     sections = []
     summary = folder / "revide_summary.csv"
@@ -241,10 +262,25 @@ def phase3(folder):
                    ("flicker V0", "flicker_baseline", ".3f"),
                    ("fixed A", "flicker_fixed_A", ".3f"),
                    ("fixed A + stable T", "flicker_fixed_A_stable_T", ".3f"),
+                   ("same, clean-video flow", "flicker_fixed_A_stable_T_gt_flow", ".3f"),
                    ("share A", "share_A", ".2f"), ("share T", "share_T", ".2f"),
+                   ("share T, clean flow", "share_T_gt_flow", ".2f"),
                    ("residual", "share_residual", ".2f"),
                    ("clip-flip px", "clip_flip_fraction", ".3f"),
                    ("residual on clip flips", "residual_flicker_on_clip_flips", ".2f")]))
+
+    by_haze = folder / "flicker_by_transmission.csv"
+    if by_haze.exists():
+        rows = read_rows(by_haze)
+        flicker_by_haze(rows, folder / "figures" / "flicker_by_transmission.png")
+        sections.append("## Flicker by transmission quartile (A frozen; relative to the clean video)\n\n"
+                        + markdown_table(
+                            [r for r in rows if r["sequence"] == "mean"],
+                            [("quartile", "bin", ".0f"), ("t range", "t_low", ".2f"),
+                             ("to", "t_high", ".2f"), ("mean t", "mean_t", ".2f"),
+                             ("hazy input", "input_vs_clean", ".2f"),
+                             ("predicted (input / t)", "predicted_vs_clean", ".2f"),
+                             ("dehazed", "dehazed_vs_clean", ".2f")]))
     return sections
 
 

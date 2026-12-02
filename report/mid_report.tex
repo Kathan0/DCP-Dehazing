@@ -1,0 +1,245 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\tran}{\tilde{t}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{\textbf{Project Report 1 --- Single Image Haze Removal\\ via Dark Channel Prior}\\[4pt]
+\large CS7.404 Digital Image Processing}
+\author{Sohail Memon (2025201075) \and Kathan Patel (2025201039) \and Md Taufique Hussain (2025202007)}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report covers the single-image half of the project (Objectives 1--3 of the proposal). We implemented
+the Dark Channel Prior (DCP) of He, Sun and Tang from first principles, with every stage running on the
+GPU through PyTorch tensors used purely as an array library. A synthetic round trip confirms that the
+implementation recovers a known atmospheric light and transmission. On the full RESIDE SOTS test set the
+default pipeline scores 19.86\,dB / 0.859 SSIM indoors and 17.07\,dB / 0.859 outdoors. The guided filter
+matches soft matting in quality while being about $100\times$ faster on the GPU (28\,ms against 3.0\,s per
+image). Report~2 covers the video extension and the failure-case analysis.
+\end{abstract}
+
+%======================================================================
+\section{Problem and approach}
+
+Haze mixes the scene radiance with scattered airlight in proportion to depth:
+\begin{equation}
+  I(x) = J(x)\,t(x) + A\bigl(1 - t(x)\bigr),
+  \label{eq:model}
+\end{equation}
+where $I$ is the hazy image, $J$ the haze-free radiance, $A$ the atmospheric light and $t\in(0,1]$ the
+transmission. One image gives three observations per pixel for four unknowns, with $A$ also unknown. The
+Dark Channel Prior~\cite{he2009dcp,he2011dcp} supplies the missing constraint: in most patches of a haze-free
+outdoor image, at least one colour channel has a very dark pixel. No learned component is used anywhere.
+Every stage exposes its intermediate output (dark channel, $A$, raw and refined $t$, $J$, relative depth
+$-\ln t$) for figures and debugging.
+
+%======================================================================
+\section{Implementation}
+
+\begin{table}[h]
+\centering\small
+\caption{Pipeline stages (\code{dcp/}). Defaults from the proposal: $15\times15$ patch, $\omega=0.95$,
+top 0.1\%, $t_0=0.1$.}
+\label{tab:stages}
+\begin{tabular}{p{3.1cm}p{12.4cm}}
+\toprule
+Stage & Method \\
+\midrule
+Dark channel & $I^{\mathrm{dark}}(x) = \min_{y\in\Omega(x)} \min_c I^c(y)$. The patch minimum is our own
+van~Herk / Gil--Werman filter~\cite{vanherk1992,gil1993}: three comparisons per pixel whatever the patch
+size, applied to rows and then columns. \\
+Atmospheric light & Top 0.1\% of pixels by dark channel; $A$ is the one with the largest $R+G+B$
+(ablation: the mean of all of them). \\
+Raw transmission & $\tran(x) = 1 - \omega \min_{y\in\Omega(x)}\min_c I^c(y)/A^c$. \\
+Refinement & (a) Soft matting: solve $(L+\lambda U)t=\lambda\tran$ with the closed-form matting
+Laplacian~\cite{levin2008matting} ($3\times3$ windows, $\varepsilon=10^{-7}$, $\lambda=10^{-4}$) using
+our own Jacobi-preconditioned conjugate-gradient solver (tolerance $10^{-6}$, at most 2000 iterations;
+at the cap the transmission is within $5\times10^{-5}$ of the converged solution). (b) Guided filter~\cite{he2010guided}:
+$t\approx aG+b$ per window of the grey-scale guide, $r=60$, $\epsilon=10^{-3}$, with box means from our own
+integral images. (c) Fast guided filter~\cite{he2015fast}: $a$ and $b$ computed at $1/4$ resolution and
+upsampled. \\
+Recovery & $J = (I-A)/\max(t,t_0) + A$, clipped to $[0,1]$. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:stages} summarises the stages. All parameters live in YAML configs, which is also how the
+ablations are run.
+
+\paragraph{GPU backend (a deviation from the proposal).} At the team's request every stage operates on
+PyTorch tensors, so the same code runs on the GPU or the CPU (\code{device: auto|cuda|cpu}). PyTorch serves
+only as an array library: there is no learned component and no autograd. This replaced NumPy/SciPy, so the
+conjugate-gradient solver, planned to come from SciPy, is our own. OpenCV's erosion and guided filter are
+used only inside tests, as references for our versions.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{refinement_maps.png}
+\caption{Transmission maps for SOTS outdoor image \code{0002\_0.8\_0.08} (white = clear, black = dense
+haze). The raw $\tran$ is blocky at the patch scale; all three refiners snap it to the image's edges.}
+\label{fig:maps}
+\end{figure}
+
+%======================================================================
+\section{Correctness: synthetic round trip}
+
+The test builds a $120\times120$ scene in which every $15\times15$ patch contains a zero channel, so the
+prior holds by construction. The transmission is a smooth ramp from 0.3 to 0.9 below a band of $t=0$ (``sky''),
+so the haziest pixel equals the airlight $A=(0.95, 0.97, 0.99)$. The scene is hazed with
+Eq.~\eqref{eq:model} and passed through the pipeline:
+\begin{itemize}
+  \item the estimated $A$ matches the true one to within $10^{-6}$;
+  \item with $\omega=1$, the raw transmission is within 0.05 of the true $t$ everywhere away from the sky
+        boundary;
+  \item with $\omega=0.95$, it equals $1-0.95(1-\tran)$ exactly, as Eq.~(3) of the proposal requires;
+  \item recovery with the true $A$ and $t$ returns $J$ exactly wherever $t>t_0$.
+\end{itemize}
+These run with the rest of the test suite (85 tests, all passing on both CPU and GPU). The suite also checks
+the min filter against OpenCV erosion, the guided filter against OpenCV's \code{ximgproc}, that the fast
+guided filter with $s=1$ equals the guided filter, that the matting Laplacian is symmetric with zero row
+sums, and that GPU and CPU outputs agree for every refinement method.
+
+%======================================================================
+\section{Benchmark on RESIDE SOTS}
+
+SOTS~\cite{li2019reside} has 500 indoor and 500 outdoor synthetic hazy images with ground truth (outdoor
+ground truths are centre-cropped to the hazy image's size). We report PSNR, SSIM and CIEDE2000
+(scikit-image). Every number below is on \textbf{all 1000 images}, including soft matting.
+
+\begin{table}[h]
+\centering\small
+\caption{Refinement methods on full SOTS. Runtime is the median per image (20 images per subset, warm
+device, on AC power), indoor / outdoor. Intel i7-13700HX CPU, NVIDIA RTX 4060 Laptop GPU.}
+\label{tab:refine}
+\begin{tabular}{lcccccccc}
+\toprule
+ & \multicolumn{3}{c}{Indoor} & \multicolumn{3}{c}{Outdoor} & \multicolumn{2}{c}{ms / image} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-9}
+Refinement & PSNR & SSIM & $\Delta E_{00}$ & PSNR & SSIM & $\Delta E_{00}$ & GPU & CPU \\
+\midrule
+None (raw $\tran$)  & 17.95 & 0.777 & 8.50 & 15.70 & 0.793 & 11.66 & 9.8 / 8.3 & 59 / 89 \\
+Soft matting        & 19.71 & 0.858 & 7.47 & 16.88 & 0.855 & 10.86 & 3031 / 2214 & 59\,701 / 49\,301 \\
+Guided filter       & \textbf{19.86} & \textbf{0.859} & \textbf{7.39} & \textbf{17.07} & \textbf{0.859} & \textbf{10.72} & 28.4 / 20.7 & 241 / 203 \\
+Fast guided ($s=4$) & 19.80 & 0.854 & 7.47 & 17.00 & 0.853 & 10.78 & 30.2 / 21.9 & 133 / 116 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Refinement comparison (Table~\ref{tab:refine}).} This is the headline result of the
+single-image half.
+\begin{itemize}
+  \item Refinement adds 1.2--1.9\,dB and 0.06--0.08 SSIM over the raw transmission.
+  \item The guided filter is marginally better than soft matting in every metric (by 0.15--0.19\,dB) and
+        $107\times$ faster on the GPU. On the CPU the gap is about $250\times$ (0.24\,s against 60\,s).
+  \item The fast guided filter loses only 0.06--0.07\,dB and is $1.8\times$ faster than the guided filter
+        on the CPU. On the GPU, at SOTS sizes ($620\times460$ indoor, about $550\times413$ outdoor), both are limited by kernel-launch
+        overhead and take the same time.
+\end{itemize}
+
+\begin{table}[h]
+\centering\small
+\caption{One-factor-at-a-time ablation on full SOTS (mean PSNR / SSIM; default in bold, the other factors
+fixed at their defaults).}
+\label{tab:ablation}
+\begin{tabular}{llcc}
+\toprule
+Factor & Value & Indoor & Outdoor \\
+\midrule
+\multirow{4}{*}{Patch size} & 3 & 15.36 / 0.720 & 13.20 / 0.703 \\
+ & 7 & 17.56 / 0.806 & 15.01 / 0.799 \\
+ & \textbf{15} & 19.86 / 0.859 & 17.07 / 0.859 \\
+ & 31 & 21.42 / 0.880 & 19.25 / 0.899 \\
+\midrule
+\multirow{5}{*}{$\omega$} & 0.80 & 20.50 / 0.847 & 21.29 / 0.918 \\
+ & 0.85 & 20.88 / 0.856 & 20.23 / 0.911 \\
+ & 0.90 & 20.77 / 0.861 & 18.82 / 0.894 \\
+ & \textbf{0.95} & 19.86 / 0.859 & 17.07 / 0.859 \\
+ & 1.00 & 18.12 / 0.832 & 15.18 / 0.797 \\
+\midrule
+\multirow{2}{*}{$A$ estimator} & \textbf{brightest} & 19.86 / 0.859 & 17.07 / 0.859 \\
+ & mean of top 0.1\% & 19.97 / 0.859 & 17.42 / 0.860 \\
+\midrule
+\multirow{4}{*}{$t_0$} & 0.05 & 19.86 / 0.859 & 17.06 / 0.859 \\
+ & \textbf{0.10} & 19.86 / 0.859 & 17.07 / 0.859 \\
+ & 0.20 & 19.91 / 0.860 & 17.48 / 0.868 \\
+ & 0.30 & 20.31 / 0.864 & 18.36 / 0.882 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Ablation (Table~\ref{tab:ablation}, Fig.~\ref{fig:ablation}).}
+\begin{itemize}
+  \item \textbf{Patch size matters most}: 6\,dB between $3\times3$ and $31\times31$. Small patches often
+        contain no truly dark pixel, so the prior fails and the haze is overestimated.
+  \item \textbf{A smaller $\omega$ and a larger $t_0$ both raise PSNR}, mainly outdoors (21.3\,dB at
+        $\omega=0.8$). Both make the method dehaze less, which suggests that DCP removes more haze than
+        SOTS's ground truth implies. Report~2 tests this directly.
+  \item \textbf{Averaging the top 0.1\%} for $A$ is slightly better than the single brightest pixel
+        (+0.1\,dB indoor, +0.35\,dB outdoor), as expected of a less outlier-sensitive estimator.
+\end{itemize}
+We keep the paper's defaults as the reported baseline and do not pick a ``best'' setting from these
+numbers, which would amount to tuning on the test set.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ablation_psnr.png}
+\caption{Mean PSNR for each ablation factor on full SOTS.}
+\label{fig:ablation}
+\end{figure}
+
+\paragraph{Published baseline.} The RESIDE benchmark~\cite{li2019reside} reports DCP at 16.62\,dB /
+0.818 SSIM on SOTS indoor. Our 19.86\,dB is higher, but the benchmark does not fix the refinement method,
+the $A$ estimator or the parameters, and the ablation shows that these choices alone move PSNR by several
+decibels, so the two numbers are not strictly comparable.
+
+%======================================================================
+\section{Status and next steps}
+
+Objectives 1--3 are complete: the pipeline, the round-trip test, both refinement strategies with the fast
+variant, and the SOTS benchmark with its ablation. Report~2 covers:
+\begin{itemize}
+  \item Objective 4: a diagnosis of where per-frame DCP's flicker comes from on video;
+  \item Objective 5: the four temporal variants V0--V3 on the REVIDE video dataset~\cite{zhang2021revide};
+  \item Objective 6: DCP's failure on sky and other bright, colourless regions, and one mitigation.
+\end{itemize}
+Every number here can be regenerated with \code{python scripts/run\_all.py}.
+
+%======================================================================
+\begin{thebibliography}{9}
+\small
+\bibitem{he2009dcp} K.~He, J.~Sun and X.~Tang. Single image haze removal using dark channel prior.
+  In \emph{CVPR}, 2009.
+\bibitem{he2011dcp} K.~He, J.~Sun and X.~Tang. Single image haze removal using dark channel prior.
+  \emph{IEEE TPAMI}, 33(12):2341--2353, 2011.
+\bibitem{he2010guided} K.~He, J.~Sun and X.~Tang. Guided image filtering. In \emph{ECCV}, 2010.
+\bibitem{he2015fast} K.~He and J.~Sun. Fast guided filter. \emph{arXiv:1505.00996}, 2015.
+\bibitem{levin2008matting} A.~Levin, D.~Lischinski and Y.~Weiss. A closed-form solution to natural image
+  matting. \emph{IEEE TPAMI}, 30(2):228--242, 2008.
+\bibitem{vanherk1992} M.~van Herk. A fast algorithm for local minimum and maximum filters on rectangular and
+  octagonal kernels. \emph{Pattern Recognition Letters}, 13(7):517--521, 1992.
+\bibitem{gil1993} J.~Gil and M.~Werman. Computing 2-D min, median, and max filters.
+  \emph{IEEE TPAMI}, 15(5):504--507, 1993.
+\bibitem{li2019reside} B.~Li, W.~Ren, D.~Fu, D.~Tao, D.~Feng, W.~Zeng and Z.~Wang. Benchmarking
+  single-image dehazing and beyond. \emph{IEEE TIP}, 28(1):492--505, 2019.
+\bibitem{zhang2021revide} X.~Zhang, H.~Dong, J.~Pan, C.~Zhu, Y.~Tai, C.~Wang, J.~Li, F.~Huang and F.~Wang.
+  Learning to restore hazy video: a new real-world dataset and a new method. In \emph{CVPR}, 2021.
+\end{thebibliography}
+
+\end{document}

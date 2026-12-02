@@ -1,0 +1,9 @@
+<section id="tradeoff" style="padding:128px 128px 160px">
+<div class="head">
+<p class="eyebrow">REFINEMENT · ALL 1,000 SOTS IMAGES</p>
+<h2>Guided filter: same quality, 100× faster</h2>
+</div>
+<img class="figure" src="/_blob/cd4ecd8d68017c42f5f6c43c1034e282" alt="Mean PSNR against median runtime per image on a log scale, for SOTS indoor and outdoor, on GPU and CPU. Guided and fast guided filters sit at about 20 to 30 milliseconds on the GPU with the highest PSNR; soft matting takes 2 to 3 seconds for slightly lower PSNR; no refinement is about 2 dB lower" style="width:1500px; height:630px; align-self:center">
+<div class="page"></div>
+<aside>Each method is a pair of points: GPU in blue, CPU in orange; quality is identical on both. Refinement adds about 1.2 to 1.9 dB. The guided filter is marginally better than soft matting, by 0.15 to 0.19 dB, and 107 times faster on the GPU: 28 milliseconds against 3 seconds per image indoors. On the CPU the gap is about 250 times: 0.24 seconds against 60. The fast guided filter loses only 0.06 dB; at these small image sizes the GPU is already limited by overhead, so it only pays off on the CPU and on larger video frames. Unlike a 25-image comparison, these numbers are on all 1,000 SOTS images.</aside>
+</section>

@@ -1,0 +1,16 @@
+<section id="variants" style="padding:128px 128px 160px">
+<div class="head">
+<p class="eyebrow">TEMPORAL VARIANTS · REVIDE</p>
+<h2>Only smoothing the airlight reduces flicker</h2>
+</div>
+<div class="row" style="align-items:center; gap:48px">
+<img class="figure" src="/_blob/296933a833232c55d4135e7d59a5698f" alt="Mean PSNR against normalized flicker index for V0 to V3 at smoothing 0.5, 0.7 and 0.9. V1 moves left to 1.72 at 0.9; V3 stays near V0 at about 2.3; V2 moves right to about 2.5; the hazy input sits at 0.85 flicker and 15.4 dB" style="width:938px; height:600px">
+<div class="col grow">
+<div class="col" style="gap:8px"><p class="big blue">−25%</p><p class="note">flicker with V1 at α = 0.9 (2.30 → 1.72), for 0.29 dB of PSNR</p></div>
+<div class="col" style="gap:8px"><p class="big">26–29 FPS</p><p class="note">V0–V2 on the GPU at 960 px; V3 runs at 4.6 FPS, held back by optical flow on the CPU</p></div>
+<p>V2 adds flicker: unwarped history smears as the camera moves. V3 stays at V0’s level.</p>
+</div>
+</div>
+<div class="page"></div>
+<aside>Each line is one variant swept over the smoothing coefficient. V1 is the only one that moves clearly left, to more stable: 25 percent less flicker at alpha 0.9, at a small fidelity cost because a slow A lags real lighting changes. V2 is worse than doing nothing. V3 fixes V2's ghosting but gains nothing over V0, exactly as the diagnosis predicted. Note that all dehazed variants score below the hazy input in PSNR on REVIDE; the failure-case section explains why. On the GPU, V0 to V2 run in real time.</aside>
+</section>

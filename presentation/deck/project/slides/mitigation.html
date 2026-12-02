@@ -1,0 +1,14 @@
+<section id="mitigation" style="padding:128px 128px 160px">
+<div class="head">
+<p class="eyebrow">MITIGATION · RAISED TRANSMISSION FLOOR</p>
+<h2>A targeted floor fixes the failure regions</h2>
+</div>
+<div class="row">
+<div class="col grow" style="gap:8px"><p class="big blue">+4.6 dB</p><p class="note">inside detected regions (SOTS outdoor, floor 0.4)</p></div>
+<div class="col grow" style="gap:8px"><p class="big">0.02 dB</p><p class="note">largest change elsewhere, same floor</p></div>
+<div class="col grow" style="gap:8px"><p class="big orange">−1.9 dB</p><p class="note">indoors if the floor is raised everywhere (0.7)</p></div>
+</div>
+<img class="figure" src="/_blob/7a3a688d028258542792af50d7755888" alt="Mean PSNR as the transmission floor rises from 0.25 to 0.7, targeted against global, for SOTS outdoor, SOTS indoor and REVIDE. The global floor climbs higher on SOTS outdoor and REVIDE but falls below the baseline indoors at 0.7; the targeted floor stays above the baseline everywhere" style="width:1500px; height:438px; align-self:center">
+<div class="page"></div>
+<aside>The mitigation raises the transmission floor t0 only inside the detected regions, smoothed so there are no seams. At a floor of 0.4 it lifts PSNR inside those regions from 15.8 to 20.4 dB on SOTS outdoor and from 11.9 to 16.6 on REVIDE, while the rest of the image changes by at most 0.02 dB. As a control we raised the floor everywhere. That gains even more on SOTS outdoor and REVIDE, because DCP over-dehazes the whole image there, but indoors it falls to 17.96 dB, below the 19.86 baseline. So the targeted floor is the safer fix, not the stronger one. Limits: halos at region edges, and a colour threshold cannot tell a white wall from a hazy coloured one.</aside>
+</section>

@@ -52,6 +52,8 @@ scripts/    dehaze.py (one image), make_demo.py (videos, maps), make_figures.py,
 tests/      pytest suite (runs on CPU and, if available, GPU)
 data/       datasets (git-ignored, see below)
 results/    benchmark outputs, figures, summary tables and demo videos
+report/     mid_report.tex (Report 1, single image) and final_report.tex, with their figures
+presentation/  final presentation (.pptx and .pdf), build_deck.py, slide images, online-deck source
 ```
 
 ## Setup
@@ -86,10 +88,13 @@ data/REVIDE/{Train,Test}/{hazy,gt}/<sequence>/00000.JPG  REVIDE indoor video
 | Dehaze one image and save every intermediate map | `python scripts/dehaze.py path/to/image.png --out results/demo` |
 | Reproduce everything | `python scripts/run_all.py` (add `--quick` for a short end-to-end check) |
 | Figures and summary tables | `python scripts/make_figures.py` (writes `results/<phase>/summary.md`) |
+| Presentation | `python presentation/build_deck.py` (PDF export: see [presentation/README.md](presentation/README.md)) |
+| Reports | compile `report/mid_report.tex` and `report/final_report.tex` with pdflatex (run twice) |
 
 To run a single experiment, see the commands in each runner's docstring:
 [eval/bench_sots.py](eval/bench_sots.py), [eval/timing.py](eval/timing.py),
-[eval/bench_revide.py](eval/bench_revide.py), [dcpvid/diagnose.py](dcpvid/diagnose.py),
+[eval/bench_revide.py](eval/bench_revide.py), [eval/video_fps.py](eval/video_fps.py),
+[dcpvid/diagnose.py](dcpvid/diagnose.py),
 [eval/sky_analysis.py](eval/sky_analysis.py) and [scripts/make_demo.py](scripts/make_demo.py).
 
 | Phase | Results |

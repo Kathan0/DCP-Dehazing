@@ -1,0 +1,14 @@
+<section id="sots" style="padding:128px 128px 160px">
+<div class="head">
+<p class="eyebrow">BENCHMARK · RESIDE SOTS</p>
+<h2>On SOTS, DCP removes too much haze</h2>
+</div>
+<div class="row">
+<div class="col grow" style="gap:8px"><p class="big">19.86 dB</p><p class="note">indoor PSNR (SSIM 0.859)</p></div>
+<div class="col grow" style="gap:8px"><p class="big">17.07 dB</p><p class="note">outdoor PSNR (SSIM 0.859)</p></div>
+<div class="col grow" style="gap:8px"><p class="big orange">+6 dB</p><p class="note">patch size 3 → 31, the largest effect</p></div>
+</div>
+<img class="figure" src="/_blob/983bcaae058b74d4417f083b04abd428" alt="One-factor-at-a-time ablation of mean PSNR: rising with patch size, falling as omega rises above 0.85, slightly higher for the mean-of-top atmospheric light, and rising with t0" style="width:1500px; height:435px; align-self:center">
+<div class="page"></div>
+<aside>Default settings from the paper: 19.86 dB indoor, 17.07 dB outdoor. For reference, the RESIDE benchmark reports DCP at 16.62 dB indoor, though implementations differ. The ablation varies one factor at a time. Larger patches help most. A smaller omega and a larger t0 also raise PSNR, mostly outdoors; both make the method dehaze less, so DCP is over-dehazing SOTS. We keep the paper's defaults rather than tuning on the test set.</aside>
+</section>

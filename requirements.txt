@@ -5,3 +5,4 @@ scikit-image
 matplotlib
 pyyaml
 pytest
+python-pptx      # only for presentation/build_deck.py

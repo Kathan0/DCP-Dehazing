@@ -40,6 +40,7 @@ def main():
 
     # Phase 3: temporal variants on REVIDE.
     run("-m", "eval.bench_revide", "--root", "data/REVIDE", "--out", "results/phase3", *revide)
+    run("-m", "eval.video_fps", "--root", "data/REVIDE", "--out", "results/phase3/video_fps.csv")
     run("-m", "dcpvid.diagnose", "--root", "data/REVIDE", "--out", "results/phase3", *revide)
 
     # Phase 4: failure analysis, mitigation, demonstration material.
@@ -49,6 +50,9 @@ def main():
         "--out", "results/phase4/demo")
 
     run("scripts/make_figures.py")
+
+    # Presentation (.pptx) from the regenerated figures; the PDF is exported by PowerPoint.
+    run("presentation/build_deck.py")
 
 
 if __name__ == "__main__":

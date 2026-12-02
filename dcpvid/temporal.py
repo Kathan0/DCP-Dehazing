@@ -53,39 +53,47 @@ class TemporalDehazer:
             return A_hat
         return self.alpha * self.prev_A + (1 - self.alpha) * A_hat
 
-    def smooth_T(self, T_hat, gray):
+    def smooth_T(self, T_hat, gray, motion=None):
         """Eq. 6: V2 blends with the previous T; V3 warps it first and keeps the
-        blend only where the motion is reliable. Returns (T, mask or None)."""
+        blend only where the motion is reliable. Returns (T, mask or None).
+
+        motion, if given, is the (flow, mask) to use for V3 instead of estimating
+        it from the hazy frames (the diagnosis passes motion from the clean video)."""
         if self.variant in ("V0", "V1") or self.prev_T is None:
             return T_hat, None
 
         if self.variant == "V2":
             return self.beta * self.prev_T + (1 - self.beta) * T_hat, None
 
-        video = self.cfg["video"]
-        flow, mask = motion_to_previous(self.prev_gray, gray, video["flow"],
+        if motion is None:
+            video = self.cfg["video"]
+            motion = motion_to_previous(self.prev_gray, gray, video["flow"],
                                         video["occlusion_threshold"])
+        flow, mask = motion
         prev_T = to_tensor(warp(to_numpy(self.prev_T), flow), self.device)
         mask = to_tensor(mask, self.device)
         blended = self.beta * prev_T + (1 - self.beta) * T_hat
         return mask * blended + (1 - mask) * T_hat, mask
 
-    def process(self, frame):
+    def process(self, frame, motion=None):
         """Dehaze one float RGB frame in [0, 1].
+
+        motion: optional (flow, mask) from this frame to the previous one, used by
+        V3 instead of flow estimated on the hazy frames.
 
         Returns a dict of NumPy arrays: J (dehazed frame), A_hat (per-frame
         estimate), A (value used), T (transmission used) and mask (V3 only).
         """
         cfg = self.cfg
         I = to_tensor(frame, self.device)
-        gray = to_gray_u8(frame) if self.variant == "V3" else None
+        gray = to_gray_u8(frame) if self.variant == "V3" and motion is None else None
 
         with torch.no_grad():
             A_hat = estimate_A(I, dark_channel(I, cfg["patch"]), cfg["top_fraction"], cfg["A_method"])
             A = self.fixed_A if self.fixed_A is not None else self.smooth_A(A_hat)
             t_raw = raw_transmission(I, A, cfg["omega"], cfg["patch"])
             T_hat = refine_transmission(I, t_raw, cfg).clamp(0.0, 1.0)
-            T, mask = self.smooth_T(T_hat, gray)
+            T, mask = self.smooth_T(T_hat, gray, motion)
             J = recover(I, A, T, transmission_floor(I, A, cfg))
 
         self.prev_A, self.prev_T, self.prev_gray = A, T, gray
